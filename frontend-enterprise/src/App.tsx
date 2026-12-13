@@ -43,6 +43,7 @@ import {
 import AccountsPage from "./pages/AccountsPage";
 import AgentsPage from "./pages/AgentsPage";
 import ChannelsPage from "./pages/ChannelsPage";
+import BluejayPanel from "./BluejayPanel";
 import ChatPage from "./pages/chat/ChatPage";
 import ChatGalleryPage from "./pages/chat/ChatGalleryPage";
 import DashboardPage from "./pages/dashboard/DashboardPage";
@@ -566,7 +567,7 @@ function Shell({
           navigate(EnterpriseRoute.Dashboard);
         }}
         onOpenChat={() => {
-          navigate(EnterpriseRoute.Gallery);
+          navigate(EnterpriseRoute.Chat);
         }}
         modelSetupAttention={isAdmin && showModelSetupNotice}
       />
@@ -1063,10 +1064,10 @@ function AuthedApp({
 }) {
   const location = useLocation();
   if (location.pathname === "/") {
-    return <Navigate to={EnterpriseRoute.Gallery} replace />;
+    return <Navigate to={EnterpriseRoute.Chat} replace />;
   }
   if (location.pathname === "/chat" || location.pathname === "/chat/") {
-    return <Navigate to={EnterpriseRoute.Gallery} replace />;
+    return <Navigate to={EnterpriseRoute.Chat} replace />;
   }
   if (location.pathname.startsWith("/chat/draft/")) {
     const nextPath = location.pathname.replace(/^\/chat/, EnterpriseRoute.Chat);
@@ -1077,7 +1078,7 @@ function AuthedApp({
     return <Navigate to={`${nextPath}${location.search}`} replace />;
   }
   if (location.pathname === "/enterprise/chat" || location.pathname === "/enterprise/chat/") {
-    return <Navigate to={EnterpriseRoute.Gallery} replace />;
+    return <Navigate to={EnterpriseRoute.Chat} replace />;
   }
   if (location.pathname.startsWith("/enterprise/chat/draft/")) {
     const nextPath = location.pathname.replace(/^\/enterprise\/chat/, EnterpriseRoute.Chat);
@@ -1094,10 +1095,12 @@ function AuthedApp({
   }
   if (location.pathname.startsWith(EnterpriseRoute.Workspace)) {
     return (
+      <>
+      <BluejayPanel />
       <Routes>
         <Route
           path="/workspace"
-          element={<Navigate to="/workspace/gallery" replace />}
+          element={<Navigate to="/workspace/chat" replace />}
         />
         <Route path="/workspace/gallery" element={<ChatGalleryPage />} />
         <Route path="/workspace/chat" element={<ChatPage />} />
@@ -1107,6 +1110,7 @@ function AuthedApp({
         />
         <Route path="/workspace/chat/:sessionId" element={<ChatPage />} />
       </Routes>
+      </>
     );
   }
   return <Shell auth={auth} onLogout={onLogout} guidesCompleted={guidesCompleted} />;

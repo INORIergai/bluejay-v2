@@ -1,0 +1,18 @@
+home 200
+login 200
+exports 200
+Direct Dify OK
+roster 200 ['通用工作区', '财务', '法务', '人事', 'IT', '行政']
+roster 200 ['通用工作区']
+Model routing OK
+Official skill create and update OK
+Native DSH delegation 200
+Member general workspace OK
+Owner approval, replay, denial, edit, changed target and delete OK
+Weak signing keys rejected
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_harness_filesystem.py:238: symbolic links are unavailable on this platform
+SKIPPED [1] tests\test_harness_filesystem.py:274: symbolic links are unavailable on this platform
+SKIPPED [1] tests\test_harness_command.py:319: symbolic links are unavailable on this platform
+================= 146 passed, 3 skipped in 245.77s (0:04:05) ==================
+22 passed in 3.41s

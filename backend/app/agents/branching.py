@@ -1030,12 +1030,19 @@ def rollback_knowledge_branch(
 def model_for_agent(
     db: Session, tenant_id: str, agent_id: str | None, role: str = "default"
 ) -> ResolvedModelConfig | None:
-    """Resolve every employee task through the tenant's enabled default model.
-
-    ``agent_id`` and ``role`` remain in the signature for call-site compatibility. Employee-level
-    model bindings are intentionally no longer part of runtime model selection.
-    """
-    _ = agent_id, role
+    from app.db.models import AgentModelBinding
+    if agent_id:
+        for key in dict.fromkeys((role, "default")):
+            binding = db.exec(select(AgentModelBinding).where(
+                AgentModelBinding.tenant_id == tenant_id,
+                AgentModelBinding.agent_id == agent_id,
+                AgentModelBinding.role == key,
+            )).first()
+            if binding:
+                model = db.get(ModelConfig, binding.model_config_id)
+                if not model or model.tenant_id != tenant_id or not model.enabled:
+                    raise ValueError("Bound model unavailable")
+                return _runtime_model(db, tenant_id, model)
     model = db.exec(
         select(ModelConfig).where(
             ModelConfig.tenant_id == tenant_id,

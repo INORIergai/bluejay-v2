@@ -1,3 +1,4 @@
+import AnswerActions from '@/AnswerActions';
 import EmployeeAvatar from '@/components/EmployeeAvatar';
 import StaffdeckIcon from '@/components/StaffdeckIcon';
 import IconThumbUp from '@/assets/icons/thumb-up.svg?react';
@@ -263,7 +264,8 @@ export default function MessageBubble({ chat, item, render }: MessageBubbleProps
           )}
 
           {canRateMessage(item) && !teamProgress && (
-            <div className={CHAT_FEEDBACK_CLASS}>
+            <div className={cn(CHAT_FEEDBACK_CLASS,'flex-wrap')}>
+              {visibleContent.trim() && <AnswerActions session={chat.activeConversationId || ''} id={item.id} text={visibleContent} personal={!groupAssistantMessage} />}
               <button
                 type="button"
                 className={cn(CHAT_FEEDBACK_BTN_CLASS, item.feedback_rating === 'up' && CHAT_FEEDBACK_BTN_ACTIVE_CLASS)}

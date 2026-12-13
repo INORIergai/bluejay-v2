@@ -1,5 +1,6 @@
 import type { ComponentType, SVGProps } from 'react';
 
+import BluejayMotion from '@/components/BluejayMotion';
 import CodeBlock from '@/components/CodeBlock';
 import StaffdeckIcon from '@/components/StaffdeckIcon';
 import IconCotAdvance from '@/assets/staffdeck/cot-icons/advance.svg?react';
@@ -82,8 +83,11 @@ export default function ExecutionRecord({
         )}
         onClick={() => onToggle(traceTurnId, expanded)}
       >
-        <CotTraceIcon name={traceSummaryIconName(summary)} />
-        <span className={cn(summary.state === 'running' && CHAT_TRACE_FLOW_TEXT_CLASS)}>{t(summary.text)}</span>
+        {summary.state === 'running' ? (
+          <BluejayMotion executing={details.some(line => line.state === 'running'
+            && ['tool', 'code', 'skill', 'knowledge'].includes(line.kind))} />
+        ) : <CotTraceIcon name={traceSummaryIconName(summary)} />}
+        <span className={cn(summary.state === 'running' && 'font-medium text-[#526481]')}>{t(summary.text)}</span>
         {details.length > 0 && (
           <StaffdeckIcon
             name="arrow"

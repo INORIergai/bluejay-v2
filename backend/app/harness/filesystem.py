@@ -126,7 +126,7 @@ class _Workspace:
         root = context.workspace_root
         try:
             root.mkdir(parents=True, exist_ok=True)
-            if root.is_symlink():
+            if root.is_symlink() or getattr(root, "is_junction", lambda: False)():
                 raise HarnessExecutionError(
                     "INVALID_WORKSPACE",
                     "Harness workspace root cannot be a symbolic link.",
@@ -380,7 +380,9 @@ class _Workspace:
                 metadata = current.lstat()
             except FileNotFoundError:
                 continue
-            if stat.S_ISLNK(metadata.st_mode):
+            if (stat.S_ISLNK(metadata.st_mode)
+                    or getattr(metadata, "st_file_attributes", 0) & 0x400
+                    or (stat.S_ISREG(metadata.st_mode) and metadata.st_nlink > 1)):
                 self._raise_symlink(current)
 
     def _raise_symlink(self, path: Path) -> None:
@@ -569,6 +571,29 @@ def extract_document_text(
         "empty": not bool(text.strip()),
         "sha256": _sha256(output),
     }
+
+
+def render_office(context: HarnessToolContext, arguments: BaseModel) -> dict[str, Any]:
+    from app.harness.office import OfficeFile, render
+
+    args = _as(arguments, OfficeFile)
+    workspace = _Workspace(context)
+    path = workspace.resolve(args.path)
+    if path.exists():
+        raise HarnessExecutionError("FILE_EXISTS", "请使用新的文件名，原件不会覆盖。")
+    try:
+        payload = render(args)
+    except (ImportError, ValueError, TypeError, OSError) as exc:
+        raise HarnessExecutionError("RENDER_FAILED", "办公文件生成失败，请检查输入及服务端组件。") from exc
+    workspace.ensure_file_size(len(payload))
+    workspace.ensure_workspace_capacity(path=path, replacing_bytes=0, new_bytes=len(payload))
+    workspace.prepare_parent(path, create=True)
+    try:
+        with path.open("xb") as stream:
+            stream.write(payload)
+    except OSError as exc:
+        raise _io_error("Unable to create office file.", exc) from exc
+    return {"path": workspace.relative(path), "created": True, "size": len(payload), "sha256": _sha256(path)}
 
 
 def write_file(
@@ -1050,6 +1075,14 @@ def register_file_tools(registry: HarnessRegistry) -> HarnessRegistry:
         handler=extract_document_text,
         side_effect="write",
     )
+    from app.harness.office import OfficeFile
+    registry.register(
+        name="render_office",
+        description="生成当前工作区内的新办公文件。path 为相对路径，title 为标题。docx、pptx、pdf 使用 sections 数组，每节含 heading 和 paragraphs 文本数组。xlsx 使用 columns 表头和 rows 二维数组。禁止覆盖。",
+        argument_model=OfficeFile,
+        handler=render_office,
+        side_effect="write",
+    )
     registry.register(
         name="write_file",
         description=path_contract + "Atomically create or replace a UTF-8 file.",
@@ -1170,6 +1203,11 @@ def _normalize_access_path(raw_path: str, *, root: Path, allow_root: bool) -> Pa
     if not candidate.is_absolute():
         candidate = root / candidate
     candidate = Path(os.path.abspath(os.path.normpath(candidate)))
+    if ".." in portable.split("/") or not candidate.is_relative_to(root):
+        raise HarnessExecutionError("OUTSIDE_WORKSPACE", "Use bluejay_export for personal confirmation outside this workspace.")
+    if os.name == "nt" and any(":" in part or part.endswith((" ", ".")) or Path(part).is_reserved()
+                               for part in candidate.relative_to(root).parts):
+        raise HarnessExecutionError("INVALID_PATH", "Reserved Windows path")
     if candidate == root and not allow_root:
         raise HarnessExecutionError(
             "INVALID_PATH",

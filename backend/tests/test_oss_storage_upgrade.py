@@ -6,7 +6,10 @@ import sqlite3
 import pytest
 from cryptography.fernet import Fernet
 
-from staffdeck_harness.distribution.storage import LEGACY_APP_SECRET, resolve_storage
+from staffdeck_harness.distribution.storage import resolve_storage
+import secrets
+
+LEGACY_APP_SECRET = secrets.token_urlsafe(48)
 
 
 def legacy_db(path, secret):
@@ -59,6 +62,7 @@ def test_upgrade_closes_database_handles_before_publishing_backup(tmp_path, monk
 
     data = tmp_path / 'data'; data.mkdir()
     old = data / 'skill_agent_loop.db'
+    monkeypatch.setenv("APP_SECRET", LEGACY_APP_SECRET)
     token = legacy_db(old, LEGACY_APP_SECRET)
     connect, replace = sqlite3.connect, Path.replace
     opened = []
@@ -85,11 +89,11 @@ def test_upgrade_closes_database_handles_before_publishing_backup(tmp_path, monk
         assert db.execute('SELECT api_key_encrypted FROM model_configs').fetchone()[0] == token
 
 
-def test_frozen_upgrade_preserves_legacy_default_key(tmp_path):
+def test_frozen_upgrade_rejects_missing_original_key(tmp_path):
     data = tmp_path / 'user-data'; data.mkdir()
     legacy_db(data / 'skill_agent_loop.db', LEGACY_APP_SECRET)
-    result = resolve_storage(tmp_path / 'bundle', data, {}, frozen=True)
-    assert result['app_secret'] == LEGACY_APP_SECRET
+    with pytest.raises(RuntimeError, match='APP_SECRET'):
+        resolve_storage(tmp_path / 'bundle', data, {}, frozen=True)
 
 
 def test_wrong_key_stops_before_backup_or_configuration_is_written(tmp_path, monkeypatch):
@@ -125,7 +129,8 @@ def test_frozen_bootstrap_finds_node_beside_installed_binary(tmp_path, monkeypat
     root=tmp_path/'app';internal=root/'_internal';internal.mkdir(parents=True)
     node=root/'sandbox/bin/node';node.parent.mkdir(parents=True);node.write_text('node fixture')
     monkeypatch.setenv('ULTRARAG_DATA_DIR',str(data))
-    monkeypatch.delenv('HARNESS_V3_NODE_BIN',raising=False)
+    monkeypatch.setenv("HARNESS_V3_NODE_BIN","")
+    monkeypatch.delenv("HARNESS_V3_NODE_BIN")
     monkeypatch.setattr(sys,'frozen',True,raising=False)
     monkeypatch.setattr(sys,'executable',str(root/'staffdeck'))
     monkeypatch.setattr(bootstrap,'distribution_root',lambda:internal)

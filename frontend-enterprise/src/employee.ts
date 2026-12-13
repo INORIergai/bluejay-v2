@@ -443,7 +443,8 @@ export function visibleChatEmployees(
   rows: AgentProfileRead[],
   user?: EnterpriseAuthUser | null,
 ): AgentProfileRead[] {
-  return currentEmployeeAgents(rows, user, { activeOnly: true });
+  return rows.filter(row => row.id === 'bluejay-workspace' && row.status === 'active'
+    || canSelectCurrentEmployeeAgent(row, user, { activeOnly: true }));
 }
 
 export function agentResourceCount(agent: AgentProfileRead, resourceType: AgentResourceType): number {

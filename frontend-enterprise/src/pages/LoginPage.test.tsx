@@ -62,7 +62,7 @@ describe('LoginPage', () => {
     renderLogin();
 
     expect(screen.getByText('我们来做什么？')).toBeTruthy();
-    expect(screen.getByAltText('StaffDeck 产品预览')).toBeTruthy();
+    expect(screen.getByAltText('Bluejay 产品预览')).toBeTruthy();
     expect(screen.queryByLabelText('账号')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: '登录' }));
@@ -93,7 +93,7 @@ describe('LoginPage', () => {
     await showFormAndEnterCredentials(user, '  admin  ', '  secret  ');
     await user.click(screen.getByRole('button', { name: '登录' }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]: unknown[]) => url === '/api/auth/login')).toHaveLength(1));
     expect(fetchMock).toHaveBeenCalledWith('/api/auth/login', expect.objectContaining({
       method: 'POST',
       body: JSON.stringify({

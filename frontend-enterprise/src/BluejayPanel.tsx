@@ -1,0 +1,105 @@
+import { useEffect, useState } from 'react';
+import { authHeader, request } from './api/client';
+import WorkBoard from './WorkBoard';
+import { APP_BASE } from './lib/app-path';
+
+type Pending = {id:string; target:string; operation:string; content:string; previous:string; session:string};
+
+export default function BluejayPanel() {
+  const [items,setItems]=useState<Pending[]>([]);
+  const [board,setBoard]=useState(false);
+  const [open,setOpen]=useState(false);
+  const [query,setQuery]=useState('');
+  const [inputs,setInputs]=useState('{}');
+  const [answer,setAnswer]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    let active=true;
+    const load=()=>request<Pending[]>('/api/bluejay/exports').then(rows=>{
+      if(active) setItems(rows);
+    }).catch(()=>{if(active)setError('暂时无法同步本人审批');});
+    void load();
+    const timer=setInterval(load,5000);
+    return ()=>{active=false; clearInterval(timer);};
+  },[]);
+  async function decide(id:string,choice:string){
+    try {
+      await request('/api/bluejay/exports/'+id+'/'+choice,{method:'POST'});
+      setItems(rows=>rows.filter(row=>row.id!==id));
+      setError('');
+    } catch {setError('请求已失效或文件发生变化，请重新发起。');}
+  }
+  const [conversation,setConversation]=useState('');
+  const [file,setFile]=useState<File>();
+  const [downloads,setDownloads]=useState<string[]>([]);
+  const endpoint=(import.meta.env.VITE_API_BASE_URL||APP_BASE)+'/api/bluejay/dify';
+  async function download(ticket:string){
+    try{
+      const response=await fetch(endpoint+'/download',{method:'POST',headers:{...authHeader(),'Content-Type':'application/json'},body:JSON.stringify({ticket})});
+      if(!response.ok)throw Error();
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(await response.blob());a.download='Dify-result';
+      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+    }catch{setError('文件已过期或不属于当前应用。');}
+  }
+  async function send(){
+    setBusy(true);setAnswer('');setError('');
+    try {
+      setDownloads([]);
+      let attachment='';
+      const form=JSON.parse(inputs);
+      if(file){
+        const data=new FormData();data.set('file',file);
+        const upload=await fetch(endpoint+'/upload',{method:'POST',headers:authHeader(),body:data});
+        if(!upload.ok){setError('上传失败，请检查文件类型和大小（最多 10 MB）。');return;}
+        attachment=(await upload.json()).attachment;
+      }
+      const response=await fetch(endpoint,{
+        method:'POST',headers:{...authHeader(),'Content-Type':'application/json'},
+        body:JSON.stringify({query,inputs:form,conversation,attachment})
+      });
+      if(!response.ok||!response.body) throw Error();
+      const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer='';
+      for(;;){
+        const {value,done}=await reader.read();
+        if(done) throw Error();
+        buffer+=value;
+        const lines=buffer.split('\n');
+        buffer=lines.pop()||'';
+        for(const line of lines){
+          const event=JSON.parse(line);
+          if(event.error) {setError(event.error); return;}
+          if(event.done){setConversation(event.conversation||'');setDownloads(event.files||[]);setQuery('');setFile(undefined);return;}
+          setAnswer(old=>old+event.delta);
+        }
+      }
+    }catch{setError('请检查表单 JSON、登录状态和 Dify 连接。');}
+    finally{setBusy(false);}
+  }
+  return <aside className="fixed right-5 bottom-20 z-50 flex flex-col items-end gap-2 text-sm">
+    {board&&<WorkBoard close={()=>setBoard(false)}/>}
+    {open&&<section className="max-h-[68vh] w-[min(390px,90vw)] space-y-3 overflow-auto rounded-2xl border bg-white p-5 text-slate-800 shadow-xl">
+      {items.map(item=><article key={item.id} className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3">
+        <strong>本人确认 · {item.operation==='delete'?'删除':item.previous==='absent'?'新建':'覆盖'}文件</strong>
+        <p className="break-all">{item.target}</p><small>来源会话 {item.session}</small>
+        <pre className="max-h-44 overflow-auto whitespace-pre-wrap">{item.content}</pre>
+        <button className="mr-4 text-red-700" onClick={()=>decide(item.id,'deny')}>拒绝</button>
+        <button onClick={()=>decide(item.id,'allow')}>仅允许本次</button>
+      </article>)}
+      <h3 className="font-semibold">Dify 应用员工</h3>
+      {conversation&&<button disabled={busy} className="text-blue-700" onClick={()=>{setConversation('');setAnswer('');setDownloads([]);}}>结束当前会话并新建</button>}
+      <textarea className="w-full rounded-lg border p-2" aria-label="任务" placeholder="交给应用员工的任务" value={query} onChange={e=>setQuery(e.target.value)}/>
+      <label>表单参数 JSON<input className="w-full rounded-lg border p-2" value={inputs} onChange={e=>setInputs(e.target.value)}/></label>
+      <input aria-label="附加文件" className="w-full" type="file" key={file?.name||'empty'} disabled={busy} onChange={e=>setFile(e.target.files?.[0])}/>
+      {file&&<button onClick={()=>setFile(undefined)}>移除 {file.name}</button>}
+      {downloads.map((ticket,i)=><button key={ticket} className="block text-blue-700" onClick={()=>download(ticket)}>下载结果文件 {i+1}</button>)}
+      <button disabled={busy||!query.trim()} className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50" onClick={send}>{busy?'执行中…':'发送'}</button>
+      <p role="status" className="whitespace-pre-wrap">{answer}</p>
+      {error&&<p role="alert" className="text-red-700">{error}</p>}
+    </section>}
+    <button className="rounded-full border bg-white px-4 py-2 text-blue-800 shadow" onClick={()=>{setOpen(false);setBoard(true);}}>协作工作台</button>
+    <button className="rounded-full border bg-white px-4 py-2 text-blue-800 shadow" onClick={()=>setOpen(!open)}>{open?'收起': '应用员工'} · 本人审批 {items.length}</button>
+  </aside>;
+}

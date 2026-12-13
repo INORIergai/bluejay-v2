@@ -560,7 +560,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     : null;
   const draftAgentLoading = Boolean(explicitDraftAgentId && !agentsLoaded);
   const invalidDraftAgentId = Boolean(explicitDraftAgentId && agentsLoaded && !routeDraftAgent);
-  const defaultAgent = availableAgents.find((agent) => agent.id === selectedAgentId) || availableAgents[0] || null;
+  const defaultAgent = availableAgents.find(agent => agent.id === 'bluejay-workspace') || availableAgents.find((agent) => agent.id === selectedAgentId) || availableAgents[0] || null;
   // While a freshly created draft is being promoted to a real session, `navigate`
   // has not yet updated the `sessionId` route param. During that transition frame
   // we point the active conversation at the promoted (real) session id so we don't
@@ -595,10 +595,10 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     : null;
   const displayedAgent = invalidDraftAgentId || draftAgentLoading ? null : (sessionAgent || draftAgent || defaultAgent);
   const displayedProfile = displayedAgent ? employeeProfile(displayedAgent) : null;
-  const emptyProfileTags = displayedProfile?.workStyles.length
+  const emptyProfileTags = displayedAgent?.id === 'bluejay-workspace' ? ['日常对话', '办公自动化', '代码开发'] : displayedProfile?.workStyles.length
     ? displayedProfile.workStyles.slice(0, 3)
     : ['结构化整理', '可追溯', '可追溯'];
-  const emptyRoleSummary = displayedProfile
+  const emptyRoleSummary = displayedAgent?.id === 'bluejay-workspace' ? '上传文件或描述需求，在独立会话中处理日常工作。' : displayedProfile
     ? `#角色：${displayedProfile.roleName}「${displayedAgent ? employeeDisplayName(displayedAgent) : '--'}」一名经验丰富的${displayedProfile.roleName}`
     : '--';
   const emptyStats = displayedAgent

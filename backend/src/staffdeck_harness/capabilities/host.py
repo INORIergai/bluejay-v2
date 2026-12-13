@@ -57,6 +57,16 @@ def _invalid_arguments(name: str, error: Any) -> ModuleResult:
 
 # Stable model-facing proxy tools. Names are wire-stable; the engine sees only these.
 PROXY_TOOLS: dict[str, dict[str, Any]] = {
+    "bluejay_dify": {
+        "operation": "bluejay.dify/v1",
+        "description": "委派给公司 Dify 应用员工。只提交用户允许交给该应用的任务。",
+        "parameters": {"type":"object","properties":{"query":{"type":"string"},"inputs":{"type":"object"}},"required":["query"],"additionalProperties":False},
+    },
+    "bluejay_export": {
+        "operation": "bluejay.export/v1",
+        "description": "沙箱内使用 sandbox_execute。向本人沙箱外的交付目录写入或删除文档时提交本人确认，返回 pending 不代表已执行。",
+        "parameters": {"type":"object","properties":{"operation":{"enum":["write","delete"]},"name":{"type":"string"},"content":{"type":"string"}},"required":["operation","name"],"additionalProperties":False},
+    },
     "capability_invoke": {
         "operation": "capability.invoke/v1",
         "description": "按 capability_describe 返回的版本化操作和资源标识调用扩展能力。",
@@ -279,6 +289,20 @@ class CapabilityHost:
         except ValidationError as exc:
             return _invalid_arguments(proxy_name, exc), None
         op = spec["operation"]
+        if op in ("bluejay.dify/v1", "bluejay.export/v1"):
+            from app import bluejay
+            if not ctx.user_id or ctx.user_id == "anonymous" or self._session_for_invocation(ctx) is None:
+                return ModuleResult.fail("DENIED", "需要本人会话"), None
+            try:
+                if op == "bluejay.export/v1":
+                    with bluejay.Session(bluejay.engine) as db:
+                        data = bluejay.propose(db, ctx, **arguments)
+                else:
+                    data = {"answer": "".join(bluejay.dify(ctx.tenant_id, ctx.user_id, bluejay.DifyInput(**arguments)))}
+                self._emit("bluejay_tool", {"operation": op, "session_id": ctx.session_id})
+                return ModuleResult.ok(data), None
+            except (ValueError, OSError, bluejay.httpx.HTTPError):
+                return ModuleResult.fail("BLUEJAY_FAILED", "服务未配置、请求无效或执行失败"), None
         if op == "capability.invoke/v1":
             operation = str(arguments.get("operation") or "")
             contract = self.registry.operations.get(operation) if self.registry else None
@@ -310,7 +334,7 @@ class CapabilityHost:
         elif op == "general_skill.consume/v1":
             binding_id = str(args.get("skill_id") or "")
         elif op == "sandbox.execute/v1":
-            side_effecting = str(args.get("tool") or "") in {"write_file", "exec_command", "run_skill_script", "apply_patch", "delete_file"}
+            side_effecting = str(args.get("tool") or "") in {"render_office", "write_file", "exec_command", "run_skill_script", "apply_patch", "delete_file"}
         inv = ModuleInvocation(
             invocation_id=ctx.trace_id or f"hcall_{int(time.time()*1000)}",
             module_id=op.split(".", 1)[0],

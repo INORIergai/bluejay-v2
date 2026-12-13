@@ -42,7 +42,6 @@ from app.core.harness_recovery import (
     stop_harness_recovery_sweeper,
 )
 from app.db import engine, init_db
-from app.db.seed import seed_demo_data
 from app.public_api import create_public_api_app
 from app.public_api.jobs import cleanup_public_api_records, recover_public_jobs
 from app.public_api.maintenance import start_public_api_maintenance, stop_public_api_maintenance
@@ -86,13 +85,14 @@ def on_startup() -> None:
         init_db()
         from staffdeck_harness.distribution.bootstrap import initialize_defaults
         with Session(engine) as db:
-            distribution_initialized = initialize_defaults(db)
-            if settings.demo_seed_enabled and not distribution_initialized:
-                seed_demo_data(db)
+            initialize_defaults(db)
+        import os
+        os.environ.pop("STAFFDECK_INITIAL_ADMIN_PASSWORD", None)
         from staffdeck_harness.runtime import start_harness_runtime
 
         # Assemble the deployment PEP before background workers admit work.
         start_harness_runtime(settings)
+        watch_skills(app)
         from staffdeck_harness.runtime.services import recover_runtime_runs
         recover_runtime_runs(startup=True)
         recover_codex_a2a_tasks()
@@ -117,6 +117,8 @@ def on_startup() -> None:
 
 @app.on_event("shutdown")
 def on_shutdown() -> None:
+    if hasattr(app.state, "bluejay_stop"):
+        app.state.bluejay_stop.set()
     try:
         stop_codex_a2a_tasks()
         stop_public_api_maintenance()
@@ -139,6 +141,14 @@ def health() -> dict[str, str]:
     return {"status": "ok", "app": "StaffDeck"}
 
 
+from app.bluejay import router as bluejay_router, watch_skills
+from app.bluejay_work import router as work_router
+from app.bluejay_governance import router as governance_router
+from app.bluejay_oidc import router as oidc_router
+app.include_router(oidc_router)
+app.include_router(governance_router)
+app.include_router(work_router)
+app.include_router(bluejay_router)
 app.include_router(app_updates.router)
 from staffdeck_harness.product_features import FRAMEWORK_MANAGEMENT_INCLUDED
 if FRAMEWORK_MANAGEMENT_INCLUDED and settings.harness_admin_api_enabled:

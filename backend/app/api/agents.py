@@ -1180,9 +1180,18 @@ def update_agent_models(
     current_user: User = Depends(get_current_user),
 ) -> dict[str, object]:
     _ensure_can_manage_agent(_get_agent(db, request.tenant_id, agent_id), current_user)
-    # Employee-specific model selection has been retired. Keep this endpoint as a backwards-
-    # compatible reset operation so older clients cannot recreate legacy bindings.
+    if current_user.role != "admin" or request.tenant_id != current_user.tenant_id:
+        raise HTTPException(403, "Administrator required")
+    if len({b.role for b in request.bindings}) != len(request.bindings):
+        raise HTTPException(422, "Duplicate model role")
+    for binding in request.bindings:
+        model = db.get(ModelConfig, binding.model_config_id)
+        if not model or model.tenant_id != request.tenant_id or not model.enabled:
+            raise HTTPException(422, "Unavailable model")
     _delete_agent_model_bindings(db, request.tenant_id, agent_id)
+    db.flush()
+    for binding in request.bindings:
+        db.add(AgentModelBinding(tenant_id=request.tenant_id, agent_id=agent_id, **binding.model_dump()))
     db.commit()
     return {"status": "updated", "agent_id": agent_id}
 
@@ -1196,6 +1205,10 @@ def get_agent_models(
 ) -> list[dict[str, object]]:
     agent = _get_agent(db, tenant_id, agent_id)
     _ensure_can_access_agent(agent, current_user)
+    bindings = db.exec(select(AgentModelBinding).where(
+        AgentModelBinding.tenant_id == tenant_id, AgentModelBinding.agent_id == agent_id)).all()
+    if bindings:
+        return [{"role": item.role, "model_config_id": item.model_config_id, "effective": True} for item in bindings]
     default = db.exec(
         select(ModelConfig).where(
             ModelConfig.tenant_id == tenant_id,
@@ -1217,7 +1230,7 @@ def list_chat_agents(
 ) -> list[AgentProfileRead]:
     rows = list_agents(tenant_id, db, current_user, request, scope='available')
     # The chat selector is the user's added roster, not the public discovery view.
-    return [row for row in rows if not row.metadata['directory_access']['public']
+    return [row for row in rows if row.id == 'bluejay-workspace' or not row.metadata['directory_access']['public']
             or row.metadata['directory_access']['owned'] or row.metadata['directory_access']['shared']
             or row.metadata.get('used_by_current_user') is True]
 
@@ -1597,7 +1610,7 @@ def _chat_agent_selectable_to_user(row: AgentProfile, user: User, used_agent_ids
     if row.is_personal_twin:
         return personal_twin_shared_with(row, user.id)
     if _agent_published_to_gallery(row):
-        return row.id in used_agent_ids
+        return row.id == "bluejay-workspace" or row.id in used_agent_ids
     return _is_admin_user(user)
 
 

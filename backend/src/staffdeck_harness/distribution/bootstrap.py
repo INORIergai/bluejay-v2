@@ -135,7 +135,6 @@ def initialize_defaults(db, manifest=None):
         return True
     if manifest['assembly'].get('selections', {}).get('source.staff', 'source.staff.local') != 'source.staff.local':
         raise ValueError('Selected source needs a distribution initializer; local shadow records are forbidden')
-    secrets_file = user_data_dir() / 'installation-secrets.json'
     external_auth = manifest['installation'].get('control_auth_provider')
     admin_id = manifest['installation'].get('owner_user_id') or (None if external_auth else 'distribution-admin')
     if not admin_id:
@@ -143,8 +142,9 @@ def initialize_defaults(db, manifest=None):
     db.add(M.Tenant(id=tenant_id, name=manifest['name']))
     db.add(M.PersonaConfig(tenant_id=tenant_id, system_prompt=(manifest.get('resources') or {}).get('persona_prompt', '')))
     if not external_auth:
-        legacy = json.loads(secrets_file.read_text(encoding='utf-8')) if secrets_file.is_file() else {}
-        password = os.environ.get('STAFFDECK_INITIAL_ADMIN_PASSWORD') or legacy.get('admin_password') or 'admin'
+        password = os.environ.get('STAFFDECK_INITIAL_ADMIN_PASSWORD')
+        if not password or len(password.strip()) < 14 or len(set(password)) < 8:
+            raise RuntimeError('Set a unique STAFFDECK_INITIAL_ADMIN_PASSWORD (14+ characters)')
         db.add(M.User(id=admin_id, tenant_id=tenant_id, username='admin', display_name='Administrator',
                       role='admin', password_hash=hash_password(password)))
     from .defaults import default_resource_graph, default_staff
@@ -193,6 +193,9 @@ def initialize_defaults(db, manifest=None):
                            'created_by_user_id': admin_id, 'created_by_username': 'admin' if not external_auth else '',
                            'role_name': spec['name'].removesuffix('助手'),
                            'distribution_package_id': manifest['package_id']}))
+    db.add(M.AgentProfile(id="bluejay-workspace", tenant_id=tenant_id, name="通用工作区",
+        description="日常对话、办公与开发", persona_prompt="根据用户目标使用已授权的文件、代码与应用工具。越界写删通过 bluejay_export 请求本人确认。",
+        metadata_json={"owner_user_id":admin_id, "published_to_gallery":True, "is_default_employee":True}))
     db.add(marker)
     db.commit()
     return True

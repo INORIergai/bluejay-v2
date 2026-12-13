@@ -1,5 +1,6 @@
 import os as _os
 from functools import lru_cache
+from pydantic import field_validator
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -17,11 +18,25 @@ class Settings(BaseSettings):
     package_module_sources: dict[str, str] = {}
     package_config_files: dict[str, str] = {}
     package_worker_token: str = ''
-    demo_seed_enabled: bool = True
+    demo_seed_enabled: bool = False
     startup_orphan_cleanup_enabled: bool = True
-    app_name: str = "Skill Agent Loop Service"
+    app_name: str = "Bluejay"
     database_url: str = "sqlite:///./skill_agent_loop.db"
-    app_secret: str = "change-me-in-development"
+    app_secret: str
+
+    @field_validator("app_secret")
+    @classmethod
+    def validate_secret(cls, value: str) -> str:
+        if (
+            value != value.strip()
+            or len(value) < 32
+            or len(set(value)) < 12
+            or value in (value + value)[1:-1]
+            or value.lower().startswith(("change-me", "example", "password", "abcdefghijklmnopqrstuvwxyz"))
+        ):
+            raise ValueError("Generate a private APP_SECRET with secrets.token_urlsafe(48)")
+        return value
+
     demo_model_base_url: str = "http://localhost:52010/v1"
     demo_model_name: str = "qwen3.6-27b"
     demo_model_api_key: str = ""
@@ -43,13 +58,11 @@ class Settings(BaseSettings):
     general_skill_runtime_python: str = ""
     general_skill_runtime_venv: str = ""
     general_skill_runtime_packages: str = "requests,httpx"
-    # Keep runtime dependency installation enabled so published skills can
-    # provision their declared baseline libraries on first use. Deployments
-    # can still disable it explicitly for locked-down environments.
-    general_skill_runtime_auto_install: bool = True
+    # Install reviewed runtime dependencies before deployment.
+    general_skill_runtime_auto_install: bool = False
     general_skill_pip_index_url: str = ""
     general_skill_pip_timeout_seconds: int = 180
-    general_skill_network_install: bool = True
+    general_skill_network_install: bool = False
     channel_secret: str = ""
     staffdeck_role: str = "all"
 

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 2 43 43"  fill="none">
+            <defs>
+              <linearGradient id="jay-sapphire" x1="8" y1="8" x2="40" y2="38" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#60a5fa"/>
+                <stop offset="50%" stop-color="#2563eb"/>
+                <stop offset="100%" stop-color="#1d4ed8"/>
+              </linearGradient>
+              <linearGradient id="jay-titanium" x1="16" y1="14" x2="36" y2="34" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#f8fafc"/>
+                <stop offset="55%" stop-color="#cbd5e1"/>
+                <stop offset="100%" stop-color="#94a3b8"/>
+              </linearGradient>
+              <linearGradient id="jay-wing" x1="10" y1="6" x2="30" y2="28" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#93c5fd"/>
+                <stop offset="55%" stop-color="#3b82f6"/>
+                <stop offset="100%" stop-color="#1e40af"/>
+              </linearGradient>
+            </defs>
+
+            <!-- Aerodynamic Slipstream Wind Trails -->
+            <path class="anim-wind-1" d="M3 16 Q11 14 19 16" stroke="#38bdf8" stroke-width="1.4" stroke-linecap="round" opacity="0.85"/>
+            <path class="anim-wind-2" d="M2 25 Q10 24 17 25" stroke="#818cf8" stroke-width="1.2" stroke-linecap="round" opacity="0.75"/>
+            <path class="anim-wind-3" d="M5 34 Q12 32 19 33" stroke="#60a5fa" stroke-width="1.1" stroke-linecap="round" opacity="0.65"/>
+
+            <!-- Trailing Glowing Sparks -->
+            <circle class="anim-spark-1" cx="18" cy="27" r="1.2" fill="#7dd3fc"/>
+            <circle class="anim-spark-2" cx="21" cy="21" r="1" fill="#a5b4fc"/>
+
+            <!-- Articulated Origami Bluejay -->
+            <g class="anim-bird-body">
+              <!-- Back Wing (Phase-offset flap) -->
+              <g class="anim-wing-back">
+                <polygon points="24,22 14,9 26,15" fill="#1e3a8a" stroke="#60a5fa" stroke-width="0.7" stroke-linejoin="round" opacity="0.92"/>
+                <polygon points="24,22 10,13 18,18" fill="#2563eb" stroke="#93c5fd" stroke-width="0.6" stroke-linejoin="round" opacity="0.85"/>
+              </g>
+
+              <!-- Tail Feathers -->
+              <g class="anim-tail">
+                <polygon points="19,27 7,35 13,28" fill="url(#jay-sapphire)" stroke="#93c5fd" stroke-width="0.7" stroke-linejoin="round"/>
+                <polygon points="18,28 9,38 16,32" fill="#1e40af" stroke="#60a5fa" stroke-width="0.6" stroke-linejoin="round"/>
+              </g>
+
+              <!-- Origami Torso & Brushed Titanium Breast -->
+              <polygon points="18,27 29,19 33,24 22,30" fill="url(#jay-sapphire)" stroke="#93c5fd" stroke-width="0.75" stroke-linejoin="round"/>
+              <polygon points="22,30 33,24 31,29 24,31" fill="url(#jay-titanium)" stroke="#e2e8f0" stroke-width="0.6" stroke-linejoin="round"/>
+
+              <!-- Crested Head & Beak -->
+              <polygon points="29,19 33,13 38,18 33,23" fill="url(#jay-sapphire)" stroke="#bae6fd" stroke-width="0.75" stroke-linejoin="round"/>
+              <polygon points="33,13 30,11 32,16" fill="#38bdf8" stroke="#e0f2fe" stroke-width="0.55" stroke-linejoin="round"/>
+              <polygon points="37.5,17.5 43,19.2 36.8,20.8" fill="url(#jay-titanium)" stroke="#f8fafc" stroke-width="0.6" stroke-linejoin="round"/>
+              <circle cx="35.2" cy="18" r="1.15" fill="#38bdf8"/>
+
+              <!-- Front Articulated Origami Wing -->
+              <g class="anim-wing-front">
+                <polygon points="25,23 9,11 21,16" fill="url(#jay-wing)" stroke="#bae6fd" stroke-width="0.8" stroke-linejoin="round"/>
+                <polygon points="25,23 13,18 22,25" fill="url(#jay-titanium)" stroke="#f1f5f9" stroke-width="0.7" stroke-linejoin="round"/>
+                <polygon points="17,14 9,11 14,17" fill="#7dd3fc" opacity="0.85"/>
+              </g>
+            </g>
+          </svg>

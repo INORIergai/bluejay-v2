@@ -133,6 +133,19 @@ class ModelGateway:
         if not isinstance(body, dict) or not isinstance(body.get("messages"), list):
             return _error(400, "MALFORMED_REQUEST", "messages must be a list")
 
+        # The engine can submit its next request before the event consumer has
+        # processed the previous tool result. Respect the host recovery budget.
+        if hasattr(act.host, "engine_results"):
+            import asyncio
+            recent = [m for m in body["messages"] if isinstance(m, dict) and m.get("role")=="tool"]
+            if len(recent) >= 3:
+                last_id = recent[-1].get("tool_call_id")
+                for _ in range(20):
+                    if not last_id or last_id in act.host.engine_results or act.host.engine_failure:
+                        break
+                    await asyncio.sleep(0.01)
+            if act.host.engine_failure:
+                return _error(400, "ENGINE_TOOL_FAILURE", "工具重试次数已达上限")
         try:
             client = self._client_factory(model_config)
         except Exception as exc:  # noqa: BLE001 — bad credentials / unsupported protocol
@@ -270,7 +283,8 @@ def _ms(started: float) -> float:
 def _usage(usage: Any) -> dict[str, Any]:
     if not isinstance(usage, dict):
         return {}
-    out = {}
+    from app.llm.client import _usage_span_metrics
+    out = _usage_span_metrics(usage)
     for src, dst in (("prompt_tokens", "input_tokens"), ("completion_tokens", "output_tokens"), ("total_tokens", "total_tokens")):
         if isinstance(usage.get(src), int):
             out[dst] = usage[src]

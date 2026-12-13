@@ -1,3 +1,4 @@
+import TaskPanel from '../TaskPanel';
 import { useEffect, useState } from 'react';
 
 import {
@@ -79,6 +80,7 @@ export default function ChatHeader({ chat }: { chat: UseChatSession }) {
       </div>
 
       <div className="flex shrink-0 items-center gap-[8px]">
+        <TaskPanel key={chat.activeConversationId} chat={chat} />
         <LanguageSwitcher />
         <DropdownMenu>
           <DropdownMenuTrigger

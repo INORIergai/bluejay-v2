@@ -54,7 +54,7 @@ function EmployeeEmptyCard({ chat }: { chat: UseChatSession }) {
               style={{ fontSize: `${greetingFontSize(displayName)}px` }}
               title={displayName}
             >
-              Hello 我是{displayName}！
+              {displayedAgent?.id === 'bluejay-workspace' ? '通用工作区' : <>Hello 我是{displayName}！</>}
             </strong>
             <span className={CHAT_EMPTY_SUBTITLE_CLASS}>我们来做什么？</span>
           </div>

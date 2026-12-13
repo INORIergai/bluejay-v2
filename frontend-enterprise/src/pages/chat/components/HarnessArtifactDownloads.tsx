@@ -64,6 +64,7 @@ export default function HarnessArtifactDownloads({
       <div className={CHAT_ARTIFACT_HEADING_CLASS}>
         <StaffdeckIcon name="folder" size={14} />
         <span>生成文件</span>
+        {artifacts.map(file=><button key={file.task_frame_id+file.path} type="button" className="max-w-36 truncate text-xs text-blue-600" onClick={()=>window.dispatchEvent(new CustomEvent('bluejay-preview',{detail:{session:sessionId,file}}))}>预览 {artifactFilename(file.path)}</button>)}
       </div>
       <div className={CHAT_ARTIFACT_LIST_CLASS}>
         {artifacts.map((artifact) => {
@@ -202,7 +203,7 @@ function ArtifactImagePreview({
   );
 }
 
-function artifactApiPath(
+export function artifactApiPath(
   artifact: HarnessWorkspaceArtifact,
   tenantId: string,
   sessionId: string,

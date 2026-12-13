@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, FlaskConical, LoaderCircle, Trash2 } from 'lucide-react';
 
+import BluejaySettings from '../BluejaySettings';
 import { api, ApiError, TENANT_ID } from '../api/client';
 import type { EnterpriseAuthUser } from '../auth';
 import AppHeader from '@/components/AppHeader';
@@ -458,6 +459,7 @@ export default function ModelsPage({
     <div className="min-h-full box-border px-[48px] pt-[32px] pb-[43px] max-[900px]:px-[16px]">
       <AppHeader className="items-center" onLogout={onLogout} userName={currentUser?.username} title="模型" />
 
+      <BluejaySettings models={rows} />
       <div className="mt-[20px] mb-[16px] flex items-center justify-end gap-[12px]">
         <UIButton
           variant="outline"

@@ -1,3 +1,4 @@
+import { HrImport } from '../BluejayStudio';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { User } from 'lucide-react';
@@ -294,6 +295,7 @@ export default function AccountsPage({
   return (
     <div className="min-h-full box-border px-[48px] pt-[32px] pb-[43px] max-[900px]:px-[16px]" aria-busy={loading}>
       <AppHeader onLogout={onLogout} userName={currentUser?.username} title="账号管理" />
+      <HrImport refresh={load}/>
       {currentUser?.source === 'base_identity' && <p className="mt-4 text-sm text-muted-foreground">企业账号由统一权限中心管理，此处展示当前账号目录</p>}
 
       <div className="mt-[20px] mb-[16px] flex items-center justify-end gap-[12px]">

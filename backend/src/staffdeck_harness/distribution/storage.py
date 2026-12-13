@@ -14,7 +14,7 @@ from urllib.parse import unquote
 from cryptography.fernet import Fernet, InvalidToken
 from dotenv import dotenv_values
 
-LEGACY_APP_SECRET = 'change-me-in-development'
+
 
 
 def sqlite_path(url: str, base: Path) -> Path | None:
@@ -115,7 +115,8 @@ def resolve_storage(root: Path, data: Path, manifest: dict, *, frozen: bool = Fa
     secret = (os.environ.get('APP_SECRET') or values.get('APP_SECRET') or stored.get('app_secret')
               or _installation_material(data))
     if path and path.is_file():
-        secret = secret or LEGACY_APP_SECRET
+        if not secret:
+            raise RuntimeError("Existing database requires its original APP_SECRET")
         _check_key(path, secret)
         _backup(path, data, manifest.get('version', 'upgrade'))
     secret = secret or _installation_material(data,create=True)

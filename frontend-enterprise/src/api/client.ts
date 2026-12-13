@@ -62,7 +62,7 @@ export function refreshEnterpriseAuth(): Promise<boolean> {
   return authRefresh;
 }
 
-async function request<T>(path: string, options: RequestInit = {}, retryAuth = true): Promise<T> {
+export async function request<T>(path: string, options: RequestInit = {}, retryAuth = true): Promise<T> {
   const reading = !options.method || options.method === 'GET';
   const pollingRead = reading && /^\/api\/chat\/(sessions|handoffs)(?:[/?]|$)/.test(path);
   const blocked = pollingRead ? readBackoff.blocked(path) : null;
@@ -110,7 +110,7 @@ async function keepalivePost<T>(path: string, body?: unknown): Promise<T> {
   return (text ? JSON.parse(text) : {}) as T;
 }
 
-function authHeader(): Record<string, string> {
+export function authHeader(): Record<string, string> {
   const session = getEnterpriseAuthSession();
   return session?.token ? { Authorization: `Bearer ${session.token}` } : {};
 }

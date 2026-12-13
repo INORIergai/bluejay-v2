@@ -285,76 +285,13 @@ def test_windows_other_absolute_paths_remain_unchanged_and_are_allowed(
     command_module._validate_windows_command(normalized)
 
 
-def test_exec_command_accepts_workspace_alias_before_non_mount_rewrite(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured: dict[str, object] = {}
+@pytest.mark.parametrize("command", ["Get-Content /workspace/attachments/contract.txt", r"Get-Content C:\Windows\win.ini"])
+def test_exec_command_refuses_unisolated_windows_runtime(tmp_path,monkeypatch,command):
     monkeypatch.setattr(command_module.sys, "platform", "win32")
     monkeypatch.setattr(command_module, "available_backend", lambda: "unsandboxed")
-
-    def fake_unsandboxed_argv(command: str) -> list[str]:
-        captured["command"] = command
-        return ["powershell.exe"]
-
-    monkeypatch.setattr(command_module, "_unsandboxed_argv", fake_unsandboxed_argv)
-
-    def fake_run(argv, **_kwargs):
-        captured["argv"] = list(argv)
-        return command_module._BoundedProcessResult(
-            returncode=0,
-            stdout=b"ok",
-            stderr=b"",
-            stdout_bytes=2,
-            stderr_bytes=0,
-            timed_out=False,
-            output_truncated=False,
-            duration_ms=1,
-        )
-
-    monkeypatch.setattr(command_module, "_run_bounded_process", fake_run)
-
-    result = _execute(
-        tmp_path,
-        {"command": "Get-Content /workspace/attachments/contract.txt"},
-    )
-
-    assert result.success is True
-    argv = captured["argv"]
-    assert isinstance(argv, list)
-    assert "/workspace" not in str(captured["command"])
-    assert "./attachments/contract.txt" in str(captured["command"])
-
-
-def test_exec_command_accepts_other_absolute_paths(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(command_module.sys, "platform", "win32")
-    monkeypatch.setattr(command_module, "available_backend", lambda: "unsandboxed")
-    monkeypatch.setattr(
-        command_module,
-        "_unsandboxed_argv",
-        lambda command: ["powershell.exe", "-Command", command],
-    )
-    monkeypatch.setattr(
-        command_module,
-        "_run_bounded_process",
-        lambda _argv, **_kwargs: command_module._BoundedProcessResult(
-            returncode=0,
-            stdout=b"ok",
-            stderr=b"",
-            stdout_bytes=2,
-            stderr_bytes=0,
-            timed_out=False,
-            output_truncated=False,
-            duration_ms=1,
-        ),
-    )
-
-    result = _execute(tmp_path, {"command": "Get-Content C:\\Windows\\win.ini"})
-
-    assert result.success is True
+    result = _execute(tmp_path, {"command": command})
+    assert result.success is False
+    assert result.error.code == "SANDBOX_UNAVAILABLE"
 
 
 def test_exec_command_validates_every_line_of_multiline_script(tmp_path: Path) -> None:
@@ -776,7 +713,7 @@ def test_bounded_subprocess_caps_output_and_terminates_timeout(tmp_path: Path) -
     assert output.stdout_bytes == 4096
     assert len(output.stdout) == 128
     assert output.output_truncated is True
-    assert output.isolation_mode == "posix_session"
+    assert output.isolation_mode == ("windows_job" if command_module.sys.platform=="win32" else "posix_session")
     assert output.isolation_details == {}
 
     timeout = command_module._run_bounded_process(

@@ -181,6 +181,13 @@ def harness_path_segment(value: str) -> str:
 def harness_storage_root(*, tenant_id: str, db: Session | None = None) -> Path:
     """Resolve the administrator-selected root for new non-sandboxed workspaces."""
 
+    import os
+    root = os.getenv("BLUEJAY_WORKSPACE_ROOT")
+    if root:
+        location = Path(root)
+        if not location.is_absolute() or not location.is_dir() or location.resolve() != location:
+            raise OSError("Invalid Bluejay workspace mount")
+        return location
     default_root = paths.user_data_dir().resolve() / "harness_workspaces"
     if db is not None:
         row = db.get(UIConfig, tenant_id)
@@ -219,7 +226,7 @@ def harness_task_workspace_path(
         session_path,
         task_path,
     ):
-        if parent.is_symlink():
+        if parent.is_symlink() or getattr(parent, "is_junction", lambda: False)():
             raise OSError(
                 "refusing to provision Harness workspace through a symlink"
             )

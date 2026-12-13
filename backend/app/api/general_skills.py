@@ -660,6 +660,12 @@ def publish_general_skill_to_gallery(
     current_user: User = Depends(get_current_user),
 ) -> GeneralSkillRead:
     """Promote an agent-private skill to the tenant's open gallery."""
+    if current_user.role != "admin" or current_user.tenant_id != tenant_id:
+        raise HTTPException(403,"公开技能需要管理员审核")
+    from app.bluejay_governance import SkillPublication
+    candidate = _get_general_skill(db, tenant_id, slug)
+    if db.get(SkillPublication, candidate.id):
+        raise HTTPException(409,"请使用技能审核入口")
     row = _get_general_skill(db, tenant_id, slug)
     agent = ensure_agent_scope_manager(db, tenant_id, agent_id, current_user)
     if agent is None or agent.is_overall:

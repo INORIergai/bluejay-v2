@@ -120,6 +120,20 @@ class _StreamCapture:
     total_bytes: int = 0
 
 
+def _checked_backend() -> str:
+    backend = available_backend()
+    if backend is None:
+        try:
+            _bubblewrap_executable()
+        except HarnessExecutionError:
+            return require_backend()
+        backend = "bubblewrap"
+    if backend not in ("bubblewrap", "srt"):
+        raise HarnessExecutionError("SANDBOX_UNAVAILABLE", "Unisolated execution is disabled")
+    ensure_backend_usable(backend)
+    return backend
+
+
 def exec_command(
     context: HarnessToolContext,
     arguments: BaseModel,
@@ -145,27 +159,7 @@ def exec_command(
     else:
         _validate_command(validation_command)
     workspace = _prepare_workspace(context)
-    backend = available_backend() if context.sandbox_enabled else "unsandboxed"
-    # Keep the existing Bubblewrap seam patchable for unit tests and Linux
-    # deployments where the executable is provisioned outside PATH lookup.
-    if backend is None:
-        try:
-            _bubblewrap_executable()
-        except HarnessExecutionError:
-            pass
-        else:
-            backend = "bubblewrap"
-    if backend is None:
-        backend = "unsandboxed" if sys.platform == "win32" else require_backend()
-    elif backend == "srt":
-        try:
-            ensure_backend_usable(backend)
-        except HarnessExecutionError:
-            if sys.platform != "win32":
-                raise
-            backend = "unsandboxed"
-    else:
-        ensure_backend_usable(backend)
+    backend = _checked_backend()
     command = _command_for_sandbox_workspace(command, backend)
     output_limit = min(
         args.max_output_bytes,
@@ -175,9 +169,7 @@ def exec_command(
     sandbox_temp: tempfile.TemporaryDirectory[str] | None = None
     sandbox_temp_path: Path | None = None
     try:
-        if backend == "unsandboxed":
-            argv = _unsandboxed_argv(command)
-        elif backend == "srt":
+        if backend == "srt":
             sandbox_temp = _create_srt_temp_directory()
             sandbox_temp_path = Path(sandbox_temp.name)
             settings_path = _write_srt_settings(
@@ -245,6 +237,8 @@ def exec_command(
 def _command_for_sandbox_workspace(command: str, backend: str) -> str:
     """Make the stable model-visible /workspace path work on non-mount sandboxes."""
 
+    if backend == "bubblewrap":
+        return command
     if sys.platform == "win32":
         # Models sometimes translate the stable /workspace alias into a
         # Windows-looking path. Keep the alias portable without rewriting any
@@ -261,8 +255,6 @@ def _command_for_sandbox_workspace(command: str, backend: str) -> str:
             ".",
             command,
         )
-    if backend == "bubblewrap":
-        return command
     return re.sub(r"(?<![A-Za-z0-9_.-])/workspace(?=/|\s|$|[\"'])", ".", command)
 
 
@@ -320,38 +312,13 @@ def run_sandboxed_process(
     # ``argv`` is assembled by the trusted runner, not supplied by the model.
     # Runtime interpreters and materialized scripts are intentionally absolute
     # paths; shell command validation belongs to ``exec_command`` only.
-    backend = available_backend() if sandbox_enabled else "unsandboxed"
-    if backend is None:
-        try:
-            _bubblewrap_executable()
-        except HarnessExecutionError:
-            pass
-        else:
-            backend = "bubblewrap"
-    if backend is None:
-        backend = "unsandboxed" if sys.platform == "win32" else require_backend()
-    elif backend == "srt":
-        try:
-            ensure_backend_usable(backend)
-        except HarnessExecutionError:
-            if sys.platform != "win32":
-                raise
-            backend = "unsandboxed"
-    if backend == "unsandboxed":
-        process_argv = [str(item) for item in argv]
-        process_env = dict(env or {})
-        host_cwd = (cwd or workspace).resolve()
-    else:
-        execution = SandboxExecutionContext.create(workspace, backend)
-        process_argv = execution.map_argv([str(item) for item in argv])
-        process_env = execution.map_env(env, path_keys=env_path_keys)
-        host_cwd = execution.host_cwd(cwd)
+    backend = _checked_backend()
+    execution = SandboxExecutionContext.create(workspace, backend)
+    process_argv = execution.map_argv([str(item) for item in argv])
+    process_env = execution.map_env(env, path_keys=env_path_keys)
+    host_cwd = execution.host_cwd(cwd)
     if stdin_json is not None:
-        mapped_payload = (
-            stdin_json
-            if backend == "unsandboxed"
-            else execution.map_payload(stdin_json, path_keys=stdin_path_keys)
-        )
+        mapped_payload = execution.map_payload(stdin_json, path_keys=stdin_path_keys)
         stdin_bytes = json.dumps(mapped_payload, ensure_ascii=False).encode("utf-8")
     command = (
         subprocess.list2cmdline(process_argv)
@@ -361,9 +328,7 @@ def run_sandboxed_process(
     settings_path: Path | None = None
     sandbox_temp: tempfile.TemporaryDirectory[str] | None = None
     try:
-        if backend == "unsandboxed":
-            sandbox_argv = process_argv
-        elif backend == "srt":
+        if backend == "srt":
             sandbox_temp = _create_srt_temp_directory()
             sandbox_temp_path = Path(sandbox_temp.name)
             process_env["TMPDIR"] = str(sandbox_temp_path)
@@ -674,13 +639,6 @@ def _windows_powershell_command(command: str) -> str:
     )
     encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
     return f"{_WINDOWS_POWERSHELL} -NoProfile -NonInteractive -EncodedCommand {encoded}"
-
-
-def _unsandboxed_argv(command: str) -> list[str]:
-    if sys.platform == "win32":
-        encoded = _windows_powershell_command(command).split()[-1]
-        return [_WINDOWS_POWERSHELL, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
-    return [_BASH_PATH, "--noprofile", "--norc", "-c", command]
 
 
 def _bundled_runtime_root() -> Path | None:
@@ -1017,6 +975,8 @@ def _validate_command(command: str) -> None:
 
 
 def _validate_windows_command(command: str) -> None:
+    if re.search(r"(?m)(?<!&)&[ \t]*$", command):
+        raise _command_denied("Background execution is disabled")
     if not command or not command.strip():
         raise _command_denied("Command cannot be empty.")
     if "\x00" in command:

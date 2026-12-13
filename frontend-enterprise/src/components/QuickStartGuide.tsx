@@ -129,14 +129,13 @@ export default function QuickStartGuide({ isAdmin }: { isAdmin: boolean }) {
   useEffect(() => {
     const welcomeSeen = window.localStorage.getItem(ONBOARDING_SEEN_KEY);
     const quickStartSeen = window.localStorage.getItem(QUICK_START_SEEN_KEY);
-    if (welcomeSeen && !quickStartSeen) setOpen(true);
+    if (welcomeSeen && !quickStartSeen) finish();
   }, []);
 
   useEffect(() => {
     const reopen = () => {
       if (window.localStorage.getItem(QUICK_START_SEEN_KEY)) return;
-      setStep(0);
-      setOpen(true);
+      finish();
     };
     window.addEventListener(OPEN_QUICK_START_EVENT, reopen);
     return () => window.removeEventListener(OPEN_QUICK_START_EVENT, reopen);

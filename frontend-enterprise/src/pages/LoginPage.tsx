@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useState, type KeyboardEvent } from 'react';
 
 import { api, TENANT_ID } from '../api/client';
 import { setEnterpriseAuthSession, type EnterpriseAuthSession } from '../auth';
@@ -15,7 +15,7 @@ export type LoginPageProps = {
 
 /**
  * Signed-out landing / login page. Mirrors Figma node 68:201 (`Login_light`):
- * a full-bleed hero with the StaffDeck wordmark and a product-preview placeholder
+ * a full-bleed hero with the Bluejay wordmark and a product-preview placeholder
  * anchored to the bottom. Clicking "登录" slides the credentials form (node 68:1563)
  * down into view in place of the call-to-action button.
  */
@@ -27,6 +27,20 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
   const [usernameError, setUsernameError] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const [sso,setSso]=useState(false);
+  const [ssoError,setSsoError]=useState('');
+  useEffect(()=>{
+    const params=new URLSearchParams(location.search);
+    const code=params.get('code'),state=params.get('state');
+    if(location.pathname==='/chat/'&&code&&state){
+      history.replaceState(null,'','/chat/');
+      api.post<EnterpriseAuthSession>('/api/bluejay/sso/complete',{code,state})
+        .then(session=>{setEnterpriseAuthSession(session);onLogin(session);})
+        .catch(()=>setSsoError('企业登录失败，请核对账号绑定或重新登录。'));
+    }
+    api.get<{enabled:boolean}>('/api/bluejay/sso/enabled').then(v=>setSso(v.enabled)).catch(()=>setSso(false));
+  },[onLogin]);
 
   async function login() {
     const trimmedUsername = username.trim();
@@ -74,11 +88,13 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
             我们来做什么？
           </span>
           <h1 className="mt-[6px] text-center text-[54px] font-semibold leading-[80px] tracking-[1.08px] text-[#18181a]">
-            StaffDeck
+            Bluejay
             <br />
             数字员工运营平台
           </h1>
 
+          {sso&&<a className="mt-5 rounded-xl bg-blue-700 px-6 py-3 text-white" href="/api/bluejay/sso/start">企业单点登录</a>}
+          {ssoError&&<p role="alert">{ssoError}</p>}
           {!showForm ? (
             <button
               type="button"
@@ -169,7 +185,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
         <div className="mt-[32px] flex w-full justify-center">
           <img
             src={loginPreview}
-            alt="StaffDeck 产品预览"
+            alt="Bluejay 产品预览"
             className="h-auto w-full max-w-[1200px] select-none object-contain"
             draggable={false}
           />

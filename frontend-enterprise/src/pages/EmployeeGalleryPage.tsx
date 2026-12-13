@@ -1,3 +1,4 @@
+import { SkillStudio } from '../BluejayStudio';
 import { UnderlineTabs, type UnderlineTabItem } from '@/components/ui';
 import { notify } from '@/components/ui/app-toast';
 
@@ -284,6 +285,7 @@ export default function EmployeeGalleryPage({
         )}
       />
 
+      <SkillStudio />
       <UnderlineTabs
         className="mt-[36px] mb-[16px] max-[560px]:w-full"
         aria-label="数字员工分类"

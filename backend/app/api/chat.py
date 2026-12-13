@@ -2191,6 +2191,7 @@ def list_chat_messages(
 def download_harness_artifact(
     session_id: str,
     task_frame_id: str,
+    preview: bool = False,
     tenant_id: str = Query(...),
     path: str = Query(..., min_length=1),
     current_user: User = Depends(get_current_user),
@@ -2243,6 +2244,25 @@ def download_harness_artifact(
         if opened is not None:
             opened.close()
         raise HTTPException(status_code=404, detail="Artifact not found") from None
+
+    if preview:
+        from pathlib import PurePosixPath
+        from fastapi.responses import JSONResponse
+        from app.harness.preview import LIMIT, office_preview
+        suffix=PurePosixPath(path).suffix.lower()
+        try:
+            if opened.size > LIMIT or suffix not in (".xlsx",".docx",".pptx"):
+                raise HTTPException(415, "该文件仅支持下载")
+            try:
+                data = office_preview(b"".join(opened.iter_bytes()), suffix)
+                response = JSONResponse(data, headers={"Cache-Control":"private, no-store"})
+                if len(response.body)>2*1024*1024:
+                    raise ValueError("Large preview")
+                return response
+            except Exception as exc:
+                raise HTTPException(422,"无法解析文档预览，请下载原件") from exc
+        finally:
+            opened.close()
 
     filename = _safe_artifact_download_name(
         str(artifact.get("display_name") or opened.filename)
