@@ -13,7 +13,7 @@ import {
   getComputerUseStatus,
   MAC_COMPUTER_USE_PERMISSIONS,
   type ComputerUsePermissionCheck,
-  type ComputerUseSetupIssue,
+
   type ComputerUseStatus,
 } from '@/lib/computer-use';
 import { cn } from '@/lib/utils';
@@ -21,36 +21,9 @@ import { cn } from '@/lib/utils';
 import ComputerUseSetupGuide, { computerUsePermissionLabel } from './ComputerUseSetupGuide';
 import './computer-use.css';
 
-const SETUP_ISSUES: Record<ComputerUseSetupIssue, { title: string; detail: string }> = {
-  local_only: {
-    title: '请在本机打开 StaffDeck',
-    detail: '当前页面连接的是远程服务。请在要操作的电脑上打开 StaffDeck，再进入工具广场。',
-  },
-  not_installed: {
-    title: '当前未检测到电脑工具',
-    detail: '请安装包含 Computer Use 的 StaffDeck，再从应用内打开工具广场。',
-  },
-  installation_incomplete: {
-    title: '桌面工具文件不完整',
-    detail: '请用 StaffDeck 安装包重装应用，再重新检测。',
-  },
-  unsupported_platform: {
-    title: '当前系统不支持电脑操作',
-    detail: '请在 macOS、Windows 或使用 X11 的 Linux 电脑上打开 StaffDeck。',
-  },
-  macos_version: {
-    title: '需要 macOS 14 或更新版本',
-    detail: '更新 macOS 后，重新打开 StaffDeck 并检查配置。',
-  },
-  x11_required: {
-    title: '需要在 X11 桌面会话中启动',
-    detail: '退出当前桌面会话，在登录界面选择 X11 或 Xorg，再打开 StaffDeck。',
-  },
-};
-
 const CHECK_ERRORS = {
   desktop_unavailable: '无法访问桌面会话。请解锁 Mac，回到桌面后重新检查。',
-  helper_unavailable: '无法启动桌面助手。请退出并重新打开 StaffDeck，再检查一次。',
+  helper_unavailable: '无法启动桌面助手。请退出并重新打开 Bluejay，再检查一次。',
   helper_timeout: '等待桌面助手响应超时。保持 Mac 桌面解锁，再点「检查配置」。',
 } as const;
 
@@ -112,16 +85,16 @@ export default function ComputerUsePage({
     : null;
 
   const statusLabel = statusFailed
-    ? t('无法连接 StaffDeck 服务')
+    ? t('无法连接 Bluejay 服务')
     : issue
-      ? t(SETUP_ISSUES[issue].title)
+      ? t('内置工具已就绪')
       : ready
         ? t(mac ? '桌面工具已就绪' : '已检测到桌面组件')
         : checkingPermissions
           ? t('正在检查配置')
           : permissionCheck
             ? t(diagnostic ? '配置检查失败' : '需要配置系统权限')
-            : t(mac ? '电脑工具已随 StaffDeck 安装' : '正在检测桌面工具');
+            : t(mac ? '电脑工具已随 Bluejay 安装' : '正在检测桌面工具');
 
   return (
     <div className="min-h-full px-8 py-8 max-[900px]:px-4">
@@ -139,10 +112,10 @@ export default function ComputerUsePage({
                 <Monitor size={15} aria-hidden="true" />
                 {t(COMPUTER_USE_CATALOG_ENTRY.meta)}
               </p>
-              <h1 id="computer-use-title">StaffDeck<br />Computer Use</h1>
-              <p className="computer-use-intro">{t('让数字员工在本机查看应用窗口、点击控件和输入文字。')}</p>
+              <h1 id="computer-use-title">Bluejay<br />电脑操作</h1>
+              <p className="computer-use-intro">{t('选择窗口截图让数字员工协助分析，或将回复保存为本机文本。')}</p>
               <div className="computer-use-launch">
-                {ready && (
+                {(ready || issue) && (
                   <Button asChild className="computer-use-launch-button">
                     <Link to={EnterpriseRoute.Chat} state={{ composerTool: COMPUTER_USE_CATALOG_ENTRY.id }}>
                       {t('在对话中使用')}<ArrowRight size={16} aria-hidden="true" />
@@ -160,19 +133,19 @@ export default function ComputerUsePage({
                     {t('重新检测')}<RefreshCw size={15} aria-hidden="true" />
                   </Button>
                 )}
-                <ComputerUseSetupGuide
+                {mac && <ComputerUseSetupGuide
                   setup={setup}
                   permissions={permissions}
                   statusLabel={statusLabel}
                   diagnostic={diagnostic}
                   busy={checkingPermissions || (!setup && !statusFailed)}
                   onCheck={mac ? () => void checkPermissions() : refreshStatus}
-                />
+                />}
                 <span className="computer-use-status" role="status">
                   <span className={cn(
                     'computer-use-status-dot',
-                    ready && 'is-ready',
-                    (issue || statusFailed || (mac && !ready)) && 'needs-setup',
+                    (ready || issue) && 'is-ready',
+                    (statusFailed || (mac && !ready)) && 'needs-setup',
                   )} aria-hidden="true" />
                   {statusLabel}
                 </span>
@@ -199,8 +172,8 @@ export default function ComputerUsePage({
 
           {(statusFailed || issue || (mac && !ready)) && (
             <div className="computer-use-setup">
-              {statusFailed && <p role="alert">{t('确认 StaffDeck 正在运行，然后重新检测。')}</p>}
-              {issue && <p className="max-w-[72ch] leading-relaxed">{t(SETUP_ISSUES[issue].detail)}</p>}
+              {statusFailed && <p role="alert">{t('请确认内网服务连接正常后再试。')}</p>}
+              {issue && <p className="max-w-[72ch] leading-relaxed">本机截屏与文本处理无需下载插件。远程网页无法接管其他应用。选择“在对话中使用”开始。</p>}
               {mac && !ready && (
                 <>
                   <div className="computer-use-permissions">

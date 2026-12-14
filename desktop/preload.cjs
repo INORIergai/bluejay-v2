@@ -8,6 +8,8 @@ if (process.isMainFrame && location.origin === origin && !location.pathname.star
     Object.freeze({
       readSession: () => ipcRenderer.sendSync('session-read'),
       saveSession: (value) => ipcRenderer.sendSync('session-write', value),
+      captureScreen: () => ipcRenderer.invoke('screen-once'),
+      openNote: (text) => ipcRenderer.invoke('note-create', text),
       list: () => ipcRenderer.invoke('tasks-list'),
       restore: (snapshot) => ipcRenderer.invoke('tasks-restore', snapshot),
       selectFolder: () => ipcRenderer.invoke('folder-select'),

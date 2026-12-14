@@ -1,6 +1,0 @@
-@media (prefers-reduced-motion: no-preference) {
-  picture[data-motion="hop"] > img { animation: jay-hop 1.9s ease-in-out infinite; }
-  picture[data-motion="flight"] > img { animation: jay-glide 1.2s ease-in-out infinite; }
-}
-@keyframes jay-hop { 28%, 64% { transform: translateY(-3px); } 40%, 52% { transform: none; } }
-@keyframes jay-glide { 50% { transform: translate(3px, -2px); } }

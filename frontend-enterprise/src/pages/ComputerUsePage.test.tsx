@@ -64,7 +64,7 @@ it('takes an installed Mac directly to permission setup', async () => {
     });
   const user = renderPage();
 
-  await screen.findByText('电脑工具已随 StaffDeck 安装');
+  await screen.findByText('电脑工具已随 Bluejay 安装');
   expect(screen.queryByRole('button', { name: '下载 StaffDeck 安装包' })).toBeNull();
   await user.click(screen.getByRole('button', { name: '检查配置' }));
   await screen.findByText('需要配置系统权限');
@@ -88,6 +88,6 @@ it('offers a status recheck when the StaffDeck service cannot be reached', async
   vi.mocked(getComputerUseStatus).mockRejectedValue(new Error('Offline'));
   renderPage();
 
-  await screen.findByText('无法连接 StaffDeck 服务');
+  await screen.findByText('无法连接 Bluejay 服务');
   expect(screen.getByRole('button', { name: '重新检测' })).toBeDefined();
 });

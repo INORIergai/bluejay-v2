@@ -32,7 +32,7 @@ import {
   toTeamScope,
 } from '@/lib/agent-scope-storage';
 import { getClientTimeZone } from '@/lib/timezone';
-import { COMPUTER_USE_CATALOG_ENTRY, COMPUTER_USE_TOOL_ROUTE, getComputerUseStatus } from '@/lib/computer-use';
+import { COMPUTER_USE_CATALOG_ENTRY, getComputerUseStatus } from '@/lib/computer-use';
 import {
   agentResourceCount,
   employeeDisplayName,
@@ -357,6 +357,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
   const [composerDragActive, setComposerDragActive] = useState(false);
   const [composerPlusOpen, setComposerPlusOpen] = useState(false);
   const [composerIntent, setComposerIntent] = useState<Exclude<ComposerInteractionMode, 'normal'> | null>(null);
+  const [localToolsOpen, setLocalToolsOpen] = useState(false);
   const [computerUseAvailable, setComputerUseAvailable] = useState(false);
   const [computerUse, setComputerUse] = useState(false);
   const computerTurnIdRef = useRef('');
@@ -573,15 +574,17 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
   const activeConversationId = sessionId || promotedSessionId || (activeDraftAgentId ? draftConversationKey(activeDraftAgentId) : '');
   useEffect(() => {
     setComputerUse(false);
+    setLocalToolsOpen(false);
   }, [activeConversationId]);
   const isDraftConversation = Boolean(activeDraftAgentId && !sessionId && !promotedSessionId);
   useEffect(() => {
     if (
       navigationState?.composerTool !== COMPUTER_USE_CATALOG_ENTRY.id
-      || !isDraftConversation || !computerUseAvailable || embedded || anonymous
+      || !isDraftConversation || embedded || anonymous
     ) return;
     setComposerIntent(null);
-    setComputerUse(true);
+    if (computerUseAvailable) setComputerUse(true);
+    else setLocalToolsOpen(true);
     void navigate({ pathname, search, hash }, { replace: true, state: null });
   }, [anonymous, computerUseAvailable, embedded, hash, isDraftConversation, navigate, navigationState, pathname, search]);
   const draftAgent = activeDraftAgentId
@@ -1192,7 +1195,8 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
 
   function selectComputerUse() {
     if (!computerUseAvailable) {
-      void navigate(COMPUTER_USE_TOOL_ROUTE);
+      setComposerIntent(null);
+      setLocalToolsOpen(true);
       return;
     }
     setComposerIntent(null);
@@ -3598,7 +3602,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     setComposerPlusOpen,
     composerIntent,
     setComposerIntent,
-    computerUseAvailable,
+    computerUseAvailable, localToolsOpen, setLocalToolsOpen,
     showComputerUseEntry: Boolean(
       userId && !embedded && !anonymous && (!sessionId || (currentSession && !currentSession.team_id)),
     ),

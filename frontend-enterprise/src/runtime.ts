@@ -14,6 +14,8 @@ export type DesktopTask = {
 };
 export type Action = 'status' | 'history' | 'check' | 'review' | 'redo' | 'merge' | 'open';
 export interface RuntimeAdapter {
+  captureScreen(): Promise<string | undefined>;
+  openNote(text: string): Promise<string | undefined>;
   selectFolder(): Promise<Folder | undefined>;
   clearFolder(id: string): Promise<void>;
   attachFile(id: string): Promise<{ name: string; bytes: Uint8Array<ArrayBuffer> } | undefined>;

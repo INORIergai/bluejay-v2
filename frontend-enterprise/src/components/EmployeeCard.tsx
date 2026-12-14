@@ -69,8 +69,11 @@ export default function EmployeeCard({
   const online = employee.status === 'active';
 
   // Show raw API values on the card (bypass the SD1 term relabeling in staffdeckDisplayText).
-  const rawRoleName = (employee.metadata?.role_name as string | undefined) || profile.roleName;
-  const displayName = employee.is_overall ? '开放广场' : employeeDisplayNameWithCreator(employee);
+  const preset = employee.metadata?.bluejay_preset === true;
+  const rawRoleName = preset && profile.roleName === employee.name
+    ? '企业预置 · ' + (profile.expertiseTags[0] || '数字员工')
+    : (employee.metadata?.role_name as string | undefined) || profile.roleName;
+  const displayName = employee.is_overall ? '开放广场' : preset ? employee.name : employeeDisplayNameWithCreator(employee);
   const displayDescription = employee.description || '暂无描述';
 
   const stats: Array<{ value: number; label: string }> = [

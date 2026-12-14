@@ -1,6 +1,12 @@
 # Bluejay v2 安装与升级
 
-Windows 预览包请按 [RC1 试用说明](Bluejay-acceptance/RC1.md) 安装。以下命令适用于新版源码和由该源码构建的 Linux 容器。RC1 不含容器镜像。
+本版 Web 服务使用 Linux amd64。离线部署在发布附件所在目录执行 `docker load -i bluejay-v2.tar`，配合本版 compose.yaml 使用。Windows 客户端另见 desktop/README.md。桌面端连接同一服务，岗位与技能由服务端加载。请先备份数据卷，保留原项目名、卷、密钥和管理员设置。
+
+## RC5 更新
+
+首次启动自动增加 10 个电子制造岗位和 4 个制造技能。RC4 原有管理设置与同名技能目录保留。预置标记为 .bluejay-presets-v2.json。部署后检查数字员工广场和技能绑定。新增 desktopsnapshot 表供桌面端自愿同步内网快照。
+
+对话左下角“＋ → 操作电脑”内置单帧画面预览与本机文本处理，无需另装 StaffDeck 插件。浏览器截屏需要 HTTPS 或回环地址，不可用时选择已有截图。确认上传后再点发送，图片理解需要支持视觉的内网模型。选择本机文本文件可发给当前员工编辑，采纳后另存副本。不会自动接管任意应用的鼠标和键盘。
 
 ## 准备镜像
 
@@ -13,7 +19,7 @@ docker compose config --images
 docker compose build
 ```
 
-默认生成 `bluejay-v2:2.0.0-rc4`。根目录 Dockerfile 也支持 `docker build -t bluejay-v2:2.0.0-rc4 .`。构建需要基础镜像和软件包源，隔离环境应使用企业镜像源，或导入已构建的镜像。请勿使用旧的开发镜像覆盖本次构建。
+默认生成 `bluejay-v2:2.0.0-rc5`。根目录 Dockerfile 也支持 `docker build -t bluejay-v2:2.0.0-rc5 .`。构建需要基础镜像和软件包源，隔离环境应使用企业镜像源，或导入已构建的镜像。请勿使用旧的开发镜像覆盖本次构建。
 
 ### 从内网仓库拉取
 

@@ -1,9 +1,8 @@
-import './BluejayMotion.css';
 import still from '@/assets/bluejay.svg';
 import flight from '@/assets/flight.svg?no-inline';
 import thinking from '@/assets/thinking.svg?no-inline';
 
-export default function BluejayMotion({ executing = false, size = 26, alt = '' }: {
+export default function BluejayMotion({ executing = false, size = 36, alt = '' }: {
   executing?: boolean;
   size?: number;
   alt?: string;

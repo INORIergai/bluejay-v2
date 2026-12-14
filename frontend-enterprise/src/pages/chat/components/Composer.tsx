@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import WorkspaceControls from './WorkspaceControls';
 import {desktop} from '@/runtime';
+import LocalComputer from './LocalComputer';
 import DirectoryControl from './DirectoryControl';
 import EmployeeAvatar from '@/components/EmployeeAvatar';
 import StaffdeckIcon from '@/components/StaffdeckIcon';
@@ -610,6 +611,7 @@ export default function Composer({ chat }: { chat: UseChatSession }) {
             </div>
           </div>
         </form>
+        {chat.localToolsOpen && showComputerUseEntry && <LocalComputer chat={chat} />}
       </div>
     </div>
   );

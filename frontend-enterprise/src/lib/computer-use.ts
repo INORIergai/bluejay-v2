@@ -4,8 +4,8 @@ export const COMPUTER_USE_TOOL_ROUTE = '/enterprise/platform/tools/computer-use'
 
 export const COMPUTER_USE_CATALOG_ENTRY = {
   id: 'builtin:computer-use',
-  title: 'StaffDeck Computer Use',
-  description: '查看本机窗口、点击和输入文字。',
+  title: 'Bluejay 电脑操作',
+  description: '截取窗口、分析画面、处理本机文本。',
   meta: '内置桌面工具',
   tags: ['操作电脑', '本机桌面'],
 };

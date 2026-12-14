@@ -1,10 +1,14 @@
-# Bluejay Desktop 2.0.0-alpha.2
+# Bluejay Desktop 2.0.0-alpha.3
 
 本版用于 Windows x64 会话工作目录、目录助手与本地 Git 审阅验收。需要企业 Bluejay v2 服务和默认路径下的 Git for Windows。客户端不自带后端或模型密钥。仅在可信的本地测试仓库使用。本地 SQLite 会保留差异、路径和检查输出，未加密。登录态通过 Electron safeStorage 单独加密，工作台每次操作都需在线校验账号。
 
 ## 运行
 
 运行 Bluejay-Desktop-x64.exe。安装程序写入当前用户的 Programs/Bluejay Desktop Preview 并创建开始菜单快捷方式。预览包未签名，无自动更新、卸载器或更新回滚。默认连接 http://127.0.0.1:8787。使用内网服务时，在启动进程前设置 BLUEJAY_SERVER 为企业 HTTPS 源（仅协议、主机和可选端口，无尾斜线）。如启用 OIDC，还需将 BLUEJAY_IDP 设为内网身份提供方的 HTTPS 源，回调使用服务端 /chat/。多域跳转、外部弹窗及跨域资源会被拦截。未对接真实企业 SSO 验收。
+
+## 内置电脑操作
+
+配套 RC5 服务可加载新增制造岗位，图标与两种动效均使用 V1 经典蓝鸦。点击对话框左下角的“＋ → 操作电脑”，无需另装插件。可单次截取主屏幕或选择截图，预览后确认上传，再发送给支持图像的模型。请隐藏敏感内容。可打开 UTF-8 文本文件、交由当前数字员工编辑、预览采纳并选择文件夹，在 _agent_output 新建文本，由 Windows 记事本打开。没有自动点击任意外部应用或执行脚本的权限。
 
 ## 对话工作目录
 
@@ -27,7 +31,7 @@
 
 ## 构建与验证
 
-在仓库根目录执行。需要 Node 支持 node:sqlite、已安装的前端依赖、核验过的 Electron 41.10.7 Windows x64 解压目录和 NSIS。package.ps1 支持 -Runtime 和 -Compiler，输出至 D:/apps/Bluejay-Packages 独立时间戳目录。
+在仓库根目录执行。需要 rcedit-x64（-IconEditor 指定路径）、Node 支持 node:sqlite、已安装的前端依赖、核验过的 Electron 41.10.7 Windows x64 解压目录和 NSIS。package.ps1 支持 -Runtime 和 -Compiler，输出至 D:/apps/Bluejay-Packages 独立时间戳目录。
 
 ~~~powershell
 npm --prefix frontend-enterprise run build

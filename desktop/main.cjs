@@ -1,4 +1,13 @@
-const { app, BrowserWindow, dialog, ipcMain, safeStorage, session, net } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  desktopCapturer,
+  dialog,
+  ipcMain,
+  safeStorage,
+  session,
+  net,
+} = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -57,13 +66,14 @@ async function start() {
       headers: {
         'content-type': 'text/html; charset=utf-8',
         'content-security-policy':
-          "default-src 'self'; script-src 'self' " +
+          "default-src 'self'; connect-src 'self' data:; script-src 'self' " +
           server +
           "/assets/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'",
       },
     });
   });
   const win = new BrowserWindow({
+    icon: path.join(dist, 'favicon.ico'),
     width: 1450,
     height: 950,
     minWidth: 980,
@@ -225,6 +235,60 @@ async function start() {
       }
     });
   }
+  bind('screen-once', async (owner) => {
+    if (
+      !(await ui.ask(
+        '截取主显示器当前画面？',
+        'Bluejay 将短暂隐藏。只截取一帧，预览后由你决定是否上传。请先隐藏敏感窗口。',
+      ))
+    )
+      return;
+    const primary = require('electron').screen.getPrimaryDisplay();
+    win.hide();
+    try {
+      await new Promise((done) => setTimeout(done, 450));
+      const sources = await desktopCapturer.getSources({
+        types: ['screen'],
+        thumbnailSize: { width: 1920, height: 1200 },
+      });
+      const source =
+        sources.find((s) => s.display_id === String(primary.id)) ||
+        (sources.length === 1 ? sources[0] : null);
+      if (!source || source.thumbnail.isEmpty()) throw Error('系统未允许截屏，请选择截图文件');
+      tasks.audit(owner, '', '主屏幕单帧预览', '未自动上传');
+      return source.thumbnail.toDataURL();
+    } finally {
+      if (!win.isDestroyed()) win.show();
+    }
+  });
+  bind('note-create', async (owner, text) => {
+    if (typeof text !== 'string' || !text.trim() || text.length > 100000) throw Error('请输入有效文本');
+    const folder = (
+      await dialog.showOpenDialog(win, {
+        title: '选择新建文本的目录，保存后用记事本打开',
+        properties: ['openDirectory'],
+      })
+    ).filePaths[0];
+    if (!folder) return;
+    const grant = workspace.grant(owner, folder);
+    try {
+      const file = output(workspace.root(owner, grant.id), text);
+      tasks.audit(owner, grant.id, '新建记事本文本', file);
+      await new Promise((resolve, reject) => {
+        const proc = spawn('C:\\Windows\\System32\\notepad.exe', [file], {
+          shell: false,
+          stdio: 'ignore',
+        });
+        proc.once('error', reject).once('spawn', () => {
+          proc.unref();
+          resolve();
+        });
+      });
+      return file;
+    } finally {
+      workspace.revoke(owner, grant.id);
+    }
+  });
   bind('tasks-list', (owner) => tasks.list(owner));
   bind('tasks-restore', async (owner, snapshot) => {
     const root = await ui.select();

@@ -1,6 +1,7 @@
 Unicode true
 Name "Bluejay Desktop Preview"
 OutFile "Bluejay-Desktop-x64.exe"
+Icon "app\resources\app\dist\favicon.ico"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Bluejay Desktop Preview"
 SetCompressor zlib

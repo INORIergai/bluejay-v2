@@ -1,18 +1,21 @@
 """First-install Bluejay profiles. The admin mount owns subsequent edits."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import json
 import shutil
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from sqlmodel import Session, select
+
 from app.agents.branching import ensure_private_resource_binding
+from app.bluejay_manufacturing import MANUFACTURING
 from app.db.models import AgentProfile, GeneralSkill
 
 BUNDLE = Path(__file__).with_name("official_skills")
 ENGINEER = "bluejay-fullstack-engineer"
 OFFICE = "bluejay-office-assistant"
 PRESETS = {
+    **MANUFACTURING,
     ENGINEER: (
         "全栈代码应用开发工程师",
         "data-insight",
@@ -32,10 +35,12 @@ PRESETS = {
 }
 
 
-def stage_bundle(root: Path):
+def stage_bundle(root: Path, only=None):
     """Publish complete directories by same-volume rename, never replace local packages."""
     root = root.resolve(strict=True)
     for source in sorted(BUNDLE.glob("*/SKILL.md")):
+        if only is not None and source.parent.name not in only:
+            continue
         target = root / source.parent.name
         if target.exists() or target.is_symlink():
             if target.is_symlink() or target.resolve() != target or not target.is_dir():
@@ -58,12 +63,14 @@ def initialize_presets(db: Session, root: Path, tenant: str):
     if not workspace or workspace.tenant_id != tenant:
         return
     owner = workspace.metadata_json["owner_user_id"]
-    mark = root / ".bluejay-presets-v1.json"
+    upgrade = (root / ".bluejay-presets-v1.json").exists()
+    presets = MANUFACTURING if upgrade else PRESETS
+    mark = root / ".bluejay-presets-v2.json"
     if mark.exists():
         return
     if not (BUNDLE / "office-workflow" / "SKILL.md").is_file():
         raise RuntimeError("Missing official skill bundle")
-    for aid, (name, *_) in PRESETS.items():
+    for aid, (name, *_) in presets.items():
         current = db.get(AgentProfile, aid)
         if current and (
             current.tenant_id != tenant or not current.metadata_json.get("bluejay_preset")
@@ -75,7 +82,17 @@ def initialize_presets(db: Session, root: Path, tenant: str):
             )
         ).first():
             raise ValueError("Preset name already in use")
-    stage_bundle(root)
+    stage_bundle(
+        root,
+        {
+            "quality-nonconformance",
+            "inventory-demand-planning",
+            "production-scheduling",
+            "logistics-exception-management",
+        }
+        if upgrade
+        else None,
+    )
     sync_skills(root, tenant, db, commit=False)
     db.flush()
     skills = {
@@ -87,7 +104,7 @@ def initialize_presets(db: Session, root: Path, tenant: str):
         )
         if s.metadata_json.get("bluejay_official")
     }
-    for aid, (name, avatar, tone, about, defaults, instructions) in PRESETS.items():
+    for aid, (name, avatar, tone, about, defaults, instructions) in presets.items():
         if db.get(AgentProfile, aid):
             continue
         agent = AgentProfile(
@@ -98,21 +115,35 @@ def initialize_presets(db: Session, root: Path, tenant: str):
             persona_prompt=about
             + instructions
             + "只按当前任务加载所需技能。使用本人授权连接器。只操作当前会话工作区，越界写删通过 bluejay_export 请求本人确认。",
-            metadata_json=dict(
-                owner_user_id=owner,
-                created_by_user_id=owner,
-                role_name=name,
-                avatar_kind="preset",
-                avatar_preset=avatar,
-                avatar_tone=tone,
-                avatar_text=name[0],
-                published_to_gallery=True,
-                bluejay_preset=True,
-            ),
+            metadata_json={
+                "owner_user_id": owner,
+                "created_by_user_id": owner,
+                "role_name": name,
+                "avatar_kind": "preset",
+                "avatar_preset": avatar,
+                "avatar_tone": tone,
+                "avatar_text": name[0],
+                "published_to_gallery": True,
+                "bluejay_preset": True,
+                "expertise_tags": list(
+                    dict.fromkeys(
+                        tag
+                        for slug in defaults.split()
+                        if slug in skills
+                        for tag in skills[slug].metadata_json.get("tags", [])
+                        if isinstance(tag, str)
+                    )
+                )[:5],
+                "work_styles": ["核对原始资料", "分列事实与假设", "交付复核清单"]
+                if aid in MANUFACTURING
+                else [],
+            },
         )
         db.add(agent)
         db.flush()
         for slug in defaults.split():
+            if upgrade and slug not in skills:
+                continue
             ensure_private_resource_binding(
                 db,
                 tenant,
@@ -123,4 +154,4 @@ def initialize_presets(db: Session, root: Path, tenant: str):
             )
     db.commit()
     with mark.open("x", encoding="utf8") as stream:
-        json.dump({"tenant": tenant, "profiles": list(PRESETS)}, stream)
+        json.dump({"tenant": tenant, "profiles": list(presets)}, stream)

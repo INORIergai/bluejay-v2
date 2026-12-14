@@ -1,5 +1,6 @@
 param(
   [string]$Runtime = 'D:\apps\bluejay-shell\checked',
+  [string]$IconEditor = "$env:LOCALAPPDATA\electron-builder\Cache\winCodeSign\2.6.0\rcedit-x64.exe",
   [string]$Compiler = "$env:LOCALAPPDATA\electron-builder\Cache\nsis\nsis-3.0.4.1\Bin\makensis.exe"
 )
 $ErrorActionPreference = 'Stop'
@@ -16,6 +17,9 @@ foreach ($file in 'main.cjs','preload.cjs','tasks.cjs','workspace.cjs','package.
   Copy-Item -LiteralPath "$PSScriptRoot\$file" -Destination $resources
 }
 Copy-Item -LiteralPath "$PSScriptRoot\..\frontend-enterprise\dist" -Destination $resources -Recurse
+$icon = "$resources\dist\favicon.ico"
+& $IconEditor "$dest\app\Bluejay.exe" --set-icon $icon --set-version-string ProductName "Bluejay Desktop" --set-version-string FileDescription "Bluejay Desktop" --set-version-string ProductVersion $package.version
+if ($LASTEXITCODE) { throw 'Executable icon update failed' }
 Copy-Item -LiteralPath "$PSScriptRoot\setup.nsi" -Destination $dest
 & $Compiler /V2 "$dest\setup.nsi"
 if ($LASTEXITCODE) { throw 'NSIS build failed' }

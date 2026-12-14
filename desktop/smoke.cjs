@@ -34,11 +34,13 @@ const server = http.createServer((req, res) => {
       .on('data', (data) => (body += data))
       .on('end', () => {
         const request = JSON.parse(body);
-        const reply = request.session_id
-          ? request.message.includes('# Bluejay Desktop')
-            ? '本机文件读取成功'
-            : '数据错误'
-          : '{"tool":"read","path":"README.md"}';
+        const reply = request.message.startsWith('按以下要求编辑文本')
+          ? '编辑结果已生成'
+          : request.session_id
+            ? request.message.includes('# Bluejay Desktop')
+              ? '本机文件读取成功'
+              : '数据错误'
+            : '{"tool":"read","path":"README.md"}';
         res.end(JSON.stringify({ session_id: 'session_smoke', reply }));
       });
     return;
@@ -94,6 +96,23 @@ server.listen(0, '127.0.0.1', async () => {
     await page.waitForTimeout(400);
     console.log(await page.locator('[role=dialog]').allInnerTexts());
     await page.getByText('稍后配置').click();
+    await page.getByRole('button', { name: '添加', exact: true }).click();
+    await page.getByText('操作电脑', { exact: true }).click();
+    await page.getByRole('dialog', { name: '操作电脑' }).waitFor();
+    await page
+      .locator('input[accept="image/png,image/jpeg"]')
+      .setInputFiles(path.resolve('frontend-enterprise/public/favicon.png'));
+    await page.getByAltText('本机画面预览').waitFor();
+    await page.getByText('丢弃', { exact: true }).click();
+    await page.getByLabel('本机文本', { exact: true }).fill('测试编辑输入');
+    await page.getByLabel('编辑要求').fill('整理');
+    await page.getByText('发送给员工编辑', { exact: true }).click();
+    await page.getByText('采纳修改', { exact: true }).click();
+    require('node:assert/strict').equal(
+      await page.getByLabel('本机文本', { exact: true }).inputValue(),
+      '编辑结果已生成',
+    );
+    await page.getByRole('dialog', { name: '操作电脑' }).locator('[data-slot="dialog-close"]').click();
     await page.getByText('开发工作台', { exact: true }).click();
     await page.waitForSelector('.bj-desk');
     console.log(await page.locator('.bj-desk').innerText());
