@@ -1,0 +1,73 @@
+name: Bluejay RC2 container
+on:
+  workflow_dispatch:
+
+permissions: {}
+env:
+  IMAGE: ghcr.io/inoriergai/bluejay-v2
+  VERSION: 2.0.0-rc2
+  CONFIG_SHA: 1c6e30bfdda28f862eff55fcc9c03316fcd3d3c68350246410992b1428c6e4e7
+
+jobs:
+  publish:
+    if: github.repository == 'INORIergai/bluejay-v2' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Verify the tested release image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download bluejay-v2.0.0-rc2 -R INORIergai/bluejay-v2 -p bluejay-v2.tar
+          echo "38a249b42fc0abca36e941edc8e6a9fd24633f5f4cdc07852f0e5ba05ee48ac5  bluejay-v2.tar" | sha256sum -c -
+          docker load -i bluejay-v2.tar
+          test "$(docker inspect --format '{{.Id}}' bluejay-v2:source)" = "sha256:$CONFIG_SHA"
+      - id: push
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag bluejay-v2:source "$IMAGE:$VERSION"
+          docker push "$IMAGE:$VERSION" | tee push.log
+          digest=$(sed -n 's/.*digest: \(sha256:[a-f0-9]*\).*/\1/p' push.log | tail -1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Pull from registry and verify deployment
+        env:
+          TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          GH_TOKEN="$TOKEN" gh release download bluejay-v2.0.0-rc2 -R INORIergai/bluejay-v2 -p compose.yaml
+          echo "cf1c45a5fa1607962190994823c487ad412366e8ab9b1d455df4d06c70425c8c  compose.yaml" | sha256sum -c -
+          export BLUEJAY_IMAGE="$IMAGE:$VERSION"
+          docker pull "$BLUEJAY_IMAGE"
+          docker inspect --format '{{json .RepoDigests}}' "$BLUEJAY_IMAGE" | grep -F "$IMAGE@$DIGEST"
+          docker run --rm --network none "$BLUEJAY_IMAGE" python bluejay_delivery_check.py
+          password=$(openssl rand -base64 9)
+          echo "::add-mask::$password"
+          export BLUEJAY_INITIAL_ADMIN_PASSWORD="$password"
+          docker compose up -d --no-build --wait --wait-timeout 120
+          unset BLUEJAY_INITIAL_ADMIN_PASSWORD
+          docker compose up -d --no-build --force-recreate --wait --wait-timeout 120
+          jq -n --arg pw "$password" '{username:"admin",password:$pw,tenant_id:"tenant_demo"}' |
+            curl -fsS -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8787/api/auth/login |
+            jq -e '.token | length > 0' >/dev/null
+          echo "Verified $IMAGE@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
