@@ -296,6 +296,19 @@ def unseal(scope, kind, value):
     return data
 
 
+def _workflow_output(value, scope, extra):
+    """Keep signed Dify file locations behind user-bound download tickets."""
+    if isinstance(value, list):
+        return [_workflow_output(item, scope, extra) for item in value]
+    if not isinstance(value, dict):
+        return value
+    if "dify_model_identity" in value or ("url" in value and "transfer_method" in value):
+        if extra is not None and value.get("url"):
+            extra.setdefault("files", []).append(seal(scope, "download", value["url"]))
+        return {k: value[k] for k in ("filename", "mime_type", "size", "type") if k in value}
+    return {key: _workflow_output(item, scope, extra) for key, item in value.items()}
+
+
 def dify(tenant, owner, body, extra=None):
     url, key, identity, mode, scope = dify_config(tenant, owner)
     payload = dict(inputs=body.inputs.copy(), response_mode="streaming", user=identity)
@@ -337,14 +350,7 @@ def dify(tenant, owner, body, extra=None):
                 if result.get("status") != "succeeded":
                     raise ValueError("Workflow failed")
                 outputs = result.get("outputs", {})
-                if extra is not None:
-                    for item in outputs.values():
-                        for obj in item if isinstance(item, list) else [item]:
-                            if isinstance(obj, dict) and obj.get("url"):
-                                extra.setdefault("files", []).append(
-                                    seal(scope, "download", obj["url"])
-                                )
-                yield json.dumps(outputs, ensure_ascii=False)
+                yield json.dumps(_workflow_output(outputs, scope, extra), ensure_ascii=False)
                 return
             elif event == "message_end":
                 return

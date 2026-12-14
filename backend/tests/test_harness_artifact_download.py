@@ -153,7 +153,7 @@ def test_publisher_builds_relative_hashed_metadata(tmp_path: Path) -> None:
     workspace = tmp_path / "task"
     artifact = workspace / "outputs" / "report.csv"
     artifact.parent.mkdir(parents=True)
-    artifact.write_text("a,b\n1,2\n", encoding="utf-8")
+    artifact.write_bytes(b"a,b\n1,2\n")
 
     published = publish_harness_artifacts(
         workspace.resolve(),
@@ -196,6 +196,15 @@ def test_command_artifact_discovery_publishes_only_created_or_modified_files(
 
     assert [item["path"] for item in published] == ["changed.txt", "heart.png"]
     assert {item["operation"] for item in published} == {"exec_command"}
+
+
+def test_skill_packages_are_not_deliverables(tmp_path: Path) -> None:
+    package = tmp_path / ".harness" / "skill-packages" / "office"
+    package.mkdir(parents=True)
+    for name in ("LICENSE.txt", "SKILL.md"):
+        (package / name).write_text("internal", encoding="utf-8")
+    (tmp_path / "weekly.docx").write_bytes(b"report")
+    assert list(snapshot_harness_workspace(tmp_path, max_entries=1)) == ["weekly.docx"]
 
 
 def test_command_artifact_discovery_rejects_oversized_workspaces(
@@ -345,6 +354,9 @@ def test_download_requires_session_owner_frame_scope_and_published_path(
         r"C:\outside.txt",
         "reports/../../outside.txt",
         ".harness-trash/deleted.txt",
+        ".harness/skill-packages/office/SKILL.md",
+        r"folder\.HARNESS\skill-packages\LICENSE.txt",
+        ".harness. /secret",
         "\x00bad.txt",
     ],
 )
@@ -361,7 +373,12 @@ def test_secure_open_rejects_file_and_parent_symlinks(
     workspace.mkdir()
     external.mkdir()
     (external / "secret.txt").write_text("outside", encoding="utf-8")
-    (workspace / "linked-file.txt").symlink_to(external / "secret.txt")
+    try:
+        (workspace / "linked-file.txt").symlink_to(external / "secret.txt")
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows account cannot create symbolic links")
+        raise
     (workspace / "linked-directory").symlink_to(
         external,
         target_is_directory=True,

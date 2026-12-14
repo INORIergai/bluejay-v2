@@ -58,6 +58,10 @@ class OpenedHarnessArtifact:
         return self._descriptor
 
 
+def _internal_component(name: str) -> bool:
+    return name.rstrip(" .").casefold() in {".harness", ".harness-trash"}
+
+
 def normalize_harness_artifact_path(raw_path: str) -> str:
     """Return a canonical relative artifact path or fail closed."""
 
@@ -75,7 +79,7 @@ def normalize_harness_artifact_path(raw_path: str) -> str:
     parts = tuple(part for part in normalized.parts if part not in {"", "."})
     if not parts or any(part == ".." for part in parts):
         raise HarnessArtifactAccessError("Artifact path traversal is denied.")
-    if ".harness-trash" in parts:
+    if any(_internal_component(part) for part in parts):
         raise HarnessArtifactAccessError("Harness internal paths are denied.")
     return PurePosixPath(*parts).as_posix()
 
@@ -210,9 +214,11 @@ def snapshot_harness_workspace(
         directory_names[:] = [
             name
             for name in directory_names
-            if name != ".harness-trash" and not (current / name).is_symlink()
+            if not _internal_component(name) and not (current / name).is_symlink()
         ]
         for name in file_names:
+            if _internal_component(name):
+                continue
             path = current / name
             try:
                 metadata = path.lstat()
