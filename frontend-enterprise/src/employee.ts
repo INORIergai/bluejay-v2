@@ -18,6 +18,9 @@ import avatarProcurement from './assets/staffdeck/staffdeck-avatar-procurement.p
 import avatarProject from './assets/staffdeck/staffdeck-avatar-project.png';
 import avatarQuality from './assets/staffdeck/staffdeck-avatar-quality.png';
 import avatarSales from './assets/staffdeck/staffdeck-avatar-sales.png';
+import jaydesk from './assets/jay-desk.svg';
+import jayoffice from './assets/jay-office.svg';
+import jaydev from './assets/jay-dev.svg';
 import avatarService from './assets/staffdeck/staffdeck-avatar-service.png';
 
 export type EmployeeProfile = {
@@ -61,6 +64,9 @@ type EmployeeAgentLike = {
 };
 
 export const EMPLOYEE_AVATAR_PRESETS: EmployeeAvatarPreset[] = [
+  { key: 'jay-desk', label: '通用工作区', text: '通', tone: 'blue' },
+  { key: 'jay-office', label: '办公助理', text: '办', tone: 'blue' },
+  { key: 'jay-dev', label: '开发工程师', text: '开', tone: 'blue' },
   { key: 'service-orbit', label: '研发员工', text: '研', tone: 'teal' },
   { key: 'after-sales-seal', label: '行政员工', text: '行', tone: 'copper' },
   { key: 'knowledge-node', label: '知识运营员工', text: '知', tone: 'olive' },
@@ -77,6 +83,9 @@ export const EMPLOYEE_AVATAR_PRESETS: EmployeeAvatarPreset[] = [
 export const DEFAULT_AVATAR_PRESET = 'service-orbit';
 
 const PRESET_AVATAR_IMAGES: Record<string, string> = {
+  'jay-desk': jaydesk,
+  'jay-office': jayoffice,
+  'jay-dev': jaydev,
   'service-orbit': avatarService,
   'after-sales-seal': avatarAfterSales,
   'knowledge-node': avatarKnowledge,
@@ -385,8 +394,17 @@ export function employeeProfile(agent?: AgentProfileRead | null): EmployeeProfil
   const template = EMPLOYEE_TEMPLATES.find((item) => item.key === metadata.role_key);
   const preset = EMPLOYEE_AVATAR_PRESETS.find((item) => item.key === metadata.avatar_preset)
     || (template ? EMPLOYEE_AVATAR_PRESETS.find((item) => item.key === template.avatarPreset) : undefined)
-    || EMPLOYEE_AVATAR_PRESETS[0];
+    || EMPLOYEE_AVATAR_PRESETS.find(item => item.key === 'service-orbit')!;
   const isOverall = Boolean(agent?.is_overall);
+  // Resolve RC2 defaults without overwriting administrator customizations.
+  const defaults: Record<string, [string, string]> = {
+    'bluejay-workspace': ['service-orbit', 'jay-desk'],
+    'bluejay-office-assistant': ['project-board', 'jay-office'],
+    'bluejay-fullstack-engineer': ['data-insight', 'jay-dev'],
+  };
+  const mapping = agent && defaults[agent.id];
+  const selected = stringFromMeta(metadata, 'avatar_preset');
+  const avatarPreset = mapping && (!selected || selected === mapping[0]) ? mapping[1] : selected || preset.key;
   const avatarKind = stringFromMeta(metadata, 'avatar_kind') === 'upload' && (stringFromMeta(metadata, 'avatar_image') || stringFromMeta(metadata, 'avatar_resource_url'))
     ? 'upload'
     : 'preset';
@@ -396,7 +414,7 @@ export function employeeProfile(agent?: AgentProfileRead | null): EmployeeProfil
     avatarText: isOverall ? '广' : stringFromMeta(metadata, 'avatar_text') || preset.text || template?.avatarText || '员',
     avatarTone: isOverall ? 'overall' : stringFromMeta(metadata, 'avatar_tone') || preset.tone || template?.avatarTone || 'teal',
     avatarKind: isOverall ? 'preset' : avatarKind,
-    avatarPreset: isOverall ? 'overall' : stringFromMeta(metadata, 'avatar_preset') || preset.key,
+    avatarPreset: isOverall ? 'overall' : avatarPreset,
     avatarImage: isOverall ? '' : stringFromMeta(metadata, 'avatar_image') || stringFromMeta(metadata, 'avatar_resource_url'),
     onboardedAt: stringFromMeta(metadata, 'onboarded_at') || agent?.created_at?.slice(0, 10) || '-',
     workStyles: asStringArray(metadata.work_styles),

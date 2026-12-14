@@ -14,7 +14,7 @@ type Usage = {
 };
 const modes = {
   confirm: ['越界确认', '沙箱内自动读写，越界写删由本人确认'],
-  sandbox: ['仅限沙箱', '禁止越界写删，不发起确认'],
+  sandbox: ['仅限沙箱', '禁用 M 盘访问和越界写删'],
 };
 type Mode = keyof typeof modes;
 const fmt = (n?: number | null) => n == null ? '—' : n.toLocaleString('zh-CN');
@@ -95,6 +95,7 @@ export default function WorkspaceControls({ session, model, running }: { session
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" className={CHAT_MENU_CONTENT_CLASS + ' w-72'}>
         <p className="px-3 py-2 text-xs text-slate-500">文件授权 · 本人所有会话</p>
+        <p className="px-3 pb-2 text-xs leading-5 text-slate-600">网页无法直接访问电脑磁盘。请上传文件，或使用 IT 挂载的个人 M 盘（只读文本）。</p>
         {(Object.keys(modes) as Mode[]).map(key => <DropdownMenuItem key={key} onSelect={() => void choose(key)} className="flex justify-between gap-2 p-3">
           <div>{modes[key][0]}<p className="mt-1 text-xs text-slate-500">{modes[key][1]}</p></div>
           {key === mode && <Check size={15} className="text-blue-600"/>}

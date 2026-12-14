@@ -104,12 +104,12 @@ export default function EmployeeCard({
       <div className="flex rounded-[18px] h-[68px] box-border gap-[10px] bg-[#f6f6f6] p-[8px] mt-[34px]" >
 
         {/* Avatar illustration — absolutely positioned so its head pokes above the gray band */}
-        <div className='w-[80px] relative'>
+        <div className='w-[68px] shrink-0 relative'>
           <div className='absolute inset-0 flex items-end justify-center'>
             <EmployeeAvatar
               agent={employee}
-              width={80}
-              height={94}
+              width={68}
+              height={80}
               fit="contain"
               objectPosition="center bottom"
               className="overflow-visible! rounded-none! border-0! bg-transparent! bg-none! shadow-none! after:hidden!"
@@ -120,7 +120,7 @@ export default function EmployeeCard({
         </div>
 
         {/* Name / role / status */}
-        <div className="flex-1 flex flex-col gap-[2px]">
+        <div className="min-w-0 flex-1 flex flex-col gap-[2px]">
           <strong className="truncate text-[12px] font-bold text-[#18181A]">
             {employee.is_overall ? displayName : <span data-i18n-ignore>{displayName}</span>}
           </strong>
@@ -255,7 +255,7 @@ export default function EmployeeCard({
       )}
 
       {/* Description */}
-      <p className="line-clamp-2 mt-[8px] h-[36px] shrink-0 text-[12px] leading-[18px] text-[#757F9C]">
+      <p className="mt-[10px] min-h-[40px] [overflow-wrap:anywhere] text-[13px] leading-[20px] text-[#536080]">
         {employee.description ? <span data-i18n-ignore>{displayDescription}</span> : displayDescription}
       </p>
 

@@ -556,6 +556,7 @@ def pilotdeck_redirect() -> RedirectResponse:
     return RedirectResponse(url=f"{PILOTDECK_PUBLIC_URL}/")
 
 
+@app.get("/bluejay.svg", include_in_schema=False)
 @app.get("/favicon.ico", include_in_schema=False)
 @app.get("/favicon.png", include_in_schema=False)
 @app.get("/staffdeck-icon.png", include_in_schema=False)

@@ -8,8 +8,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import galleryImage from "@/assets/onboarding-gallery.png";
-import profileImage from "@/assets/onboarding-profile.png";
+import BluejayPreview from "./BluejayPreview";
 
 export const ONBOARDING_SEEN_KEY = "staffdeck_onboarding_guide_seen";
 
@@ -24,7 +23,6 @@ type GuideCard = {
 };
 
 type GuideStep = {
-  image: string;
   eyebrow: string;
   titleLines: string[];
   description: string;
@@ -37,7 +35,6 @@ const CARD_BADGE_CLASS =
 
 const STEPS: GuideStep[] = [
   {
-    image: galleryImage,
     eyebrow: "欢迎使用 Bluejay",
     titleLines: ["数字员工", "全流程构建与管理平台"],
     description:
@@ -61,7 +58,6 @@ const STEPS: GuideStep[] = [
     ],
   },
   {
-    image: profileImage,
     eyebrow: "核心概念",
     titleLines: ["三步搭建你的数字员工"],
     description: "先给它配大脑，再给它配能力，最后上岗对话。",
@@ -144,12 +140,7 @@ export default function OnboardingGuide() {
         </DialogTitle>
 
         <div className="hidden h-[560px] bg-[#e9eef6] md:block">
-          <img
-            key={current.image}
-            src={current.image}
-            alt=""
-            className="size-full object-cover object-top-left"
-          />
+          <BluejayPreview compact profile={!isFirst} />
         </div>
 
         <div className="relative flex h-[560px] flex-col justify-between bg-linear-to-b from-[#f9fcff] to-[#e3f1ff] px-[36px] pt-[10px] pb-[32px]">

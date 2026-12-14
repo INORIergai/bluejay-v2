@@ -1,7 +1,7 @@
 name: bluejay
 services:
   bluejay:
-    image: ${BLUEJAY_IMAGE:-bluejay-v2:source}
+    image: ${BLUEJAY_IMAGE:-bluejay-v2:2.0.0-rc3}
     pull_policy: never
     build:
       context: .

@@ -7,7 +7,7 @@ import BrandLogo from '../components/BrandLogo';
 import IconFieldClear from '../assets/icons/field-clear.svg?react';
 import IconFieldEye from '../assets/icons/field-eye.svg?react';
 import IconFieldEyeOn from '../assets/icons/field-eye-on.svg?react';
-import loginPreview from '../assets/staffdeck/login-preview.png';
+import BluejayPreview from '@/components/BluejayPreview';
 
 export type LoginPageProps = {
   onLogin: (session: EnterpriseAuthSession) => void;
@@ -183,12 +183,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
         </div>
 
         <div className="mt-[32px] flex w-full justify-center">
-          <img
-            src={loginPreview}
-            alt="Bluejay 产品预览"
-            className="h-auto w-full max-w-[1200px] select-none object-contain"
-            draggable={false}
-          />
+          <BluejayPreview />
         </div>
       </main>
     </div>
