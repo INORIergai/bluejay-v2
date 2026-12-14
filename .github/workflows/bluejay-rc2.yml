@@ -26,8 +26,9 @@ jobs:
           set -euo pipefail
           gh release download bluejay-v2.0.0-rc2 -R INORIergai/bluejay-v2 -p bluejay-v2.tar
           echo "38a249b42fc0abca36e941edc8e6a9fd24633f5f4cdc07852f0e5ba05ee48ac5  bluejay-v2.tar" | sha256sum -c -
+          tar -xOf bluejay-v2.tar "blobs/sha256/$CONFIG_SHA" | sha256sum | grep -F "$CONFIG_SHA"
           docker load -i bluejay-v2.tar
-          test "$(docker inspect --format '{{.Id}}' bluejay-v2:source)" = "sha256:$CONFIG_SHA"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' bluejay-v2:source)" = linux/amd64
       - id: push
         env:
           TOKEN: ${{ github.token }}
