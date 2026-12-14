@@ -1,3 +1,4 @@
+import {promoteFolder} from '@/runtime';
 import {
   useCallback,
   useEffect,
@@ -3095,6 +3096,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
       // draft slot and briefly render ChatEmptyState.
       pendingPromotedSessionIdRef.current = nextSessionId;
       const previousId = liveConversationId;
+      promoteFolder(previousId,nextSessionId);
       const draftSlot = storeRef.current.get(previousId);
       if (draftSlot) {
         draftSlot.realtimeMessages = draftSlot.realtimeMessages.map((item) => (

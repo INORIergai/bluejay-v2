@@ -145,6 +145,8 @@ from app.bluejay import router as bluejay_router, watch_skills
 from app.bluejay_work import router as work_router
 from app.bluejay_governance import router as governance_router
 from app.bluejay_oidc import router as oidc_router
+from app.bluejay_desktop import router as desktop_router
+app.include_router(desktop_router)
 app.include_router(oidc_router)
 app.include_router(governance_router)
 app.include_router(work_router)

@@ -60,6 +60,8 @@ import LoginPage from "./pages/LoginPage";
 import ModelsPage from "./pages/ModelsPage";
 import RuntimeSettingsPage from "./pages/RuntimeSettingsPage";
 import AdminPage from "./pages/admin/AdminPage";
+import { desktop } from "./runtime";
+import { lazy, Suspense } from "react";
 import OpenPlatformPage from "./pages/OpenPlatformPage";
 import ComputerUsePage from "./pages/ComputerUsePage";
 import { COMPUTER_USE_TOOL_ROUTE } from "./lib/computer-use";
@@ -1060,6 +1062,8 @@ function Shell({
   );
 }
 
+const Desktop = lazy(() => import("./Desktop"));
+
 function AuthedApp({
   auth,
   onLogout,
@@ -1070,6 +1074,7 @@ function AuthedApp({
   guidesCompleted: boolean;
 }) {
   const location = useLocation();
+  const [desk, setDesk] = useState(false);
   if (location.pathname === "/") {
     return <Navigate to={EnterpriseRoute.Chat} replace />;
   }
@@ -1104,6 +1109,8 @@ function AuthedApp({
     return (
       <>
       <BluejayPanel />
+      {desktop && <button className="fixed bottom-5 right-5 z-50 rounded-xl bg-blue-700 px-5 py-3 text-white" onClick={() => setDesk(true)}>开发工作台</button>}
+      {desk && <Suspense fallback={null}><Desktop close={() => setDesk(false)} /></Suspense>}
       <Routes>
         <Route
           path="/workspace"
@@ -1120,6 +1127,7 @@ function AuthedApp({
       </>
     );
   }
+  if (desktop && !location.pathname.startsWith("/enterprise/teams/")) return <Navigate to={EnterpriseRoute.Chat} replace />;
   return <Shell auth={auth} onLogout={onLogout} guidesCompleted={guidesCompleted} />;
 }
 
@@ -1198,7 +1206,7 @@ export default function App() {
         </Routes>
         {auth && authChecked ? <OnboardingGuide /> : null}
         {auth && authChecked ? <QuickStartGuide isAdmin={isEnterpriseAdmin(auth.user)} /> : null}
-        {auth && authChecked ? <UpdateReminder enabled={guidesCompleted} /> : null}
+        {!desktop && auth && authChecked ? <UpdateReminder enabled={guidesCompleted} /> : null}
       </BrowserRouter>
       <Toaster richColors closeButton position="top-center" />
     </TooltipProvider>

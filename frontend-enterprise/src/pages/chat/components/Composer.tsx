@@ -2,6 +2,8 @@ import type { FormEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import WorkspaceControls from './WorkspaceControls';
+import {desktop} from '@/runtime';
+import DirectoryControl from './DirectoryControl';
 import EmployeeAvatar from '@/components/EmployeeAvatar';
 import StaffdeckIcon from '@/components/StaffdeckIcon';
 import { Monitor, X } from 'lucide-react';
@@ -476,6 +478,7 @@ export default function Composer({ chat }: { chat: UseChatSession }) {
 
           <div className={cn(CHAT_COMPOSER_TOOLBAR_CLASS, !composerActive && 'opacity-95')}>
             <div className={CHAT_COMPOSER_CONTEXT_ROW_CLASS}>
+              {desktop && <DirectoryControl key={chat.activeConversationId} chat={chat}/>}
               <DropdownMenu open={composerPlusOpen} onOpenChange={setComposerPlusOpen}>
                 <DropdownMenuTrigger asChild>
                   <button
@@ -549,7 +552,7 @@ export default function Composer({ chat }: { chat: UseChatSession }) {
                   <span>定时任务</span>
                 </button>
               )}
-              <div className={CHAT_COMPOSER_HINT_CLASS}>Enter 发送 / Shift+Enter 换行</div>
+              {!desktop && <div className={CHAT_COMPOSER_HINT_CLASS}>Enter 发送 / Shift+Enter 换行</div>}
             </div>
             <div className={CHAT_COMPOSER_ACTIONS_ROW_CLASS}>
               <WorkspaceControls session={chat.activeConversationId || ''} model={selectedModelConfig?.id} running={Boolean(currentSessionRunning)} />

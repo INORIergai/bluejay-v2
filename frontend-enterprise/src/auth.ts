@@ -1,4 +1,5 @@
 import { APP_BASE } from './lib/app-path';
+import { desktop, resetFolders } from './runtime';
 
 export type EnterpriseAuthUser = {
   id: string;
@@ -18,10 +19,18 @@ export type EnterpriseAuthSession = {
 export const ENTERPRISE_AUTH_STORAGE_KEY = `ultrarag_auth${APP_BASE ? `:${APP_BASE}` : ''}`;
 
 export function getEnterpriseAuthSession(): EnterpriseAuthSession | null {
+  if (desktop) {
+    const value = desktop.readSession();
+    return value ? JSON.parse(value) : null;
+  }
   return readStoredSession(ENTERPRISE_AUTH_STORAGE_KEY);
 }
 
 export function setEnterpriseAuthSession(session: EnterpriseAuthSession): void {
+  if (desktop) {
+    if (!desktop.saveSession(JSON.stringify(session))) throw Error('无法安全保存登录态');
+    return;
+  }
   try {
     window.localStorage.setItem(ENTERPRISE_AUTH_STORAGE_KEY, JSON.stringify(session));
   } catch {
@@ -40,6 +49,11 @@ export function setEnterpriseAuthSession(session: EnterpriseAuthSession): void {
 }
 
 export function clearEnterpriseAuthSession(): void {
+  if (desktop) {
+    if (!desktop.saveSession(null)) throw Error('无法清除登录态');
+    resetFolders();
+    return;
+  }
   window.localStorage.removeItem(ENTERPRISE_AUTH_STORAGE_KEY);
 }
 
@@ -56,7 +70,7 @@ function readStoredSession(key: string): EnterpriseAuthSession | null {
 }
 
 export function isEnterpriseAdmin(user?: EnterpriseAuthUser | null): boolean {
-  return user?.role === 'admin';
+  return !desktop && user?.role === 'admin';
 }
 
 export function isGalleryEmployee(agent?: { metadata?: Record<string, unknown> } | null): boolean {

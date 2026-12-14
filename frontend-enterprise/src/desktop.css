@@ -1,0 +1,147 @@
+.bj-desk {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  overflow: auto;
+  background: #faf9f7;
+  color: #302d2b;
+  font:
+    14px/1.6 'Microsoft YaHei',
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.bj-desk header,
+.bj-desk h2,
+.bj-desk button,
+.bj-desk p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bj-desk > header {
+  padding: 16px 4%;
+  background: white;
+  border-bottom: 1px solid #efece6;
+}
+.bj-desk strong {
+  font-size: 21px;
+  color: #41679d;
+}
+.bj-desk main {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 22px;
+  width: 92%;
+  max-width: 1550px;
+  margin: 28px auto;
+  align-items: start;
+}
+.bj-desk section,
+.bj-desk aside {
+  padding: 22px;
+  border-radius: 22px;
+  background: white;
+  border: 1px solid #efece6;
+  box-shadow: 0 5px 22px #2e2b2807;
+  margin-bottom: 18px;
+}
+.bj-desk h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.bj-desk small {
+  color: #496fa7;
+  background: #eef4fc;
+  padding: 3px 9px;
+  border-radius: 9px;
+}
+.bj-desk button,
+.bj-desk input {
+  border-radius: 12px;
+  background: #f4f2ee;
+  padding: 9px 14px;
+  justify-content: center;
+  cursor: pointer;
+}
+.bj-desk input {
+  cursor: text;
+}
+.bj-desk form > * {
+  width: 100%;
+  margin-top: 12px;
+}
+.bj-desk .primary {
+  background: #5279b7;
+  color: white;
+}
+.bj-desk .accept,
+.bj-desk .add {
+  color: #316c50;
+  background: #edf6f1;
+}
+.bj-desk [role='alert'],
+.bj-desk .del {
+  color: #a04444;
+  background: #fbefef;
+  padding: 6px;
+}
+.bj-desk .row {
+  display: grid;
+  justify-content: start;
+  text-align: left;
+  width: 100%;
+  margin-top: 15px;
+  background: white;
+  color: #716b65;
+  font-size: 12px;
+}
+.bj-desk b {
+  font-size: 15px;
+  color: #302d2b;
+}
+.bj-desk .row[aria-pressed='true'],
+.bj-desk .hunk {
+  background: #eef4fc;
+  color: #3b659c;
+}
+.bj-desk button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.bj-desk button:enabled:hover {
+  filter: brightness(0.95);
+}
+.bj-desk p {
+  margin: 12px 0;
+  color: #746d66;
+}
+.bj-desk pre {
+  overflow: auto;
+  max-height: 40vh;
+  font:
+    13px/1.75 Consolas,
+    monospace;
+  margin-top: 16px;
+}
+.bj-desk pre span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 8px;
+}
+.bj-desk .console {
+  background: #2a2c34;
+  color: #e1e6ef;
+}
+.bj-desk .console button {
+  background: #404350;
+  font-size: 12px;
+}
+.bj-desk .empty {
+  display: grid;
+  justify-items: center;
+  padding: 10vh 10px;
+}
+.bj-desk .empty h2 {
+  margin: 18px 0;
+}

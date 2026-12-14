@@ -1,3 +1,4 @@
+import { desktop } from '@/runtime';
 import { useMemo } from 'react';
 import {
   Badge,
@@ -1248,7 +1249,7 @@ function CollapsedChatSidebar({
         </div>
       </div>
 
-      <div className="flex items-center justify-center pb-[20px]">
+      {!desktop && <div className="flex items-center justify-center pb-[20px]">
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -1264,7 +1265,7 @@ function CollapsedChatSidebar({
             切换到管理端
           </TooltipContent>
         </Tooltip>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -1406,7 +1407,7 @@ function ChatSidebarVariant({
         </SidebarContent>
 
         <SidebarFooter className="px-[20px]">
-          <ChatFooterActions onOpenAdmin={onOpenAdmin} />
+          {!desktop && <ChatFooterActions onOpenAdmin={onOpenAdmin} />}
         </SidebarFooter>
       </div>
     </Sidebar>
