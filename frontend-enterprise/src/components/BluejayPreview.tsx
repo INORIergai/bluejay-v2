@@ -1,7 +1,7 @@
 import logo from '@/assets/bluejay.svg';
-import office from '@/assets/jay-office.svg';
-import dev from '@/assets/jay-dev.svg';
-import desk from '@/assets/jay-desk.svg';
+import office from '@/assets/portraits/office-assistant.png';
+import dev from '@/assets/portraits/fullstack-dev.png';
+import desk from '@/assets/portraits/personal-biz-coordinator.png';
 
 const roles = [
   [desk, '通用工作区', '上传文件，开始一次新对话'],

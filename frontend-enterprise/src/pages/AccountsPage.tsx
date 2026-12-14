@@ -48,12 +48,14 @@ type EmployeeAccount = {
   tenant_id: string;
   username: string;
   display_name?: string;
+  department?: string;
   role: 'admin' | 'member';
   created_at?: string;
   updated_at?: string;
 };
 
 type AccountDraft = {
+  department: string;
   displayName: string;
   password: string;
   role: 'admin' | 'member';
@@ -61,6 +63,7 @@ type AccountDraft = {
 
 type AccountCreateDraft = {
   username: string;
+  department: string;
   displayName: string;
   password: string;
   role: 'admin' | 'member';
@@ -87,12 +90,12 @@ export default function AccountsPage({
   const [loading, setLoading] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [editing, setEditing] = useState<EmployeeAccount | null>(null);
-  const [draft, setDraft] = useState<AccountDraft>({ displayName: '', password: '', role: 'member' });
+  const [draft, setDraft] = useState<AccountDraft>({ displayName: '', department: '', password: '', role: 'member' });
   const [saving, setSaving] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createDraft, setCreateDraft] = useState<AccountCreateDraft>({
     username: '',
-    displayName: '',
+    displayName: '', department: '',
     password: '',
     role: 'member',
   });
@@ -120,7 +123,7 @@ export default function AccountsPage({
     const keyword = searchText.trim().toLowerCase();
     if (!keyword) return rows;
     return rows.filter((row) =>
-      [row.username, row.display_name || '', row.role === 'admin' ? '管理员' : '普通成员']
+      [row.username, row.display_name || '', row.department || '', row.role === 'admin' ? '管理员' : '普通成员']
         .some((value) => value.toLowerCase().includes(keyword)),
     );
   }, [rows, searchText]);
@@ -129,11 +132,11 @@ export default function AccountsPage({
 
   function openEdit(row: EmployeeAccount) {
     setEditing(row);
-    setDraft({ displayName: row.display_name || row.username, password: '', role: row.role });
+    setDraft({ department: row.department || '', displayName: row.display_name || row.username, password: '', role: row.role });
   }
 
   function openCreate() {
-    setCreateDraft({ username: '', displayName: '', password: '', role: 'member' });
+    setCreateDraft({ username: '', displayName: '', department: '', password: '', role: 'member' });
     setCreateOpen(true);
   }
 
@@ -150,6 +153,7 @@ export default function AccountsPage({
         tenant_id: TENANT_ID,
         username,
         password,
+        department: createDraft.department.trim(),
         display_name: createDraft.displayName.trim() || username,
         role: createDraft.role,
       });
@@ -169,6 +173,7 @@ export default function AccountsPage({
     try {
       await api.put(`/api/auth/users/${editing.id}`, {
         tenant_id: TENANT_ID,
+        department: draft.department.trim(),
         display_name: draft.displayName.trim() || editing.username,
         password: draft.password.trim() || undefined,
         role: draft.role,
@@ -252,6 +257,12 @@ export default function AccountsPage({
       render: (row) => <span className="block truncate">{row.display_name || row.username}</span>,
     },
     {
+      key: 'department',
+      title: '部门',
+      width: 150,
+      render: (row) => <span className="block truncate" title={row.department}>{row.department || '—'}</span>,
+    },
+    {
       key: 'role',
       title: '角色',
       width: 120,
@@ -333,7 +344,7 @@ export default function AccountsPage({
               data-lpignore="true"
               data-bwignore="true"
               value={searchText}
-              placeholder="搜索用户名或显示名"
+              placeholder="搜索用户名、显示名或部门"
               onChange={(event) => setSearchText(event.target.value)}
               className="h-full min-w-0 flex-1 bg-transparent text-[12px] text-[#17191f] outline-none placeholder:text-[#c0c6d4]"
             />
@@ -386,6 +397,8 @@ export default function AccountsPage({
         loading={creating}
         submitText="创建"
         username={{ value: createDraft.username, onChange: (value) => setCreateDraft((prev) => ({ ...prev, username: value })) }}
+        department={createDraft.department}
+        onDepartmentChange={(department) => setCreateDraft(prev => ({ ...prev, department }))}
         displayName={createDraft.displayName}
         onDisplayNameChange={(value) => setCreateDraft((prev) => ({ ...prev, displayName: value }))}
         password={createDraft.password}
@@ -403,6 +416,8 @@ export default function AccountsPage({
         loading={saving}
         submitText="保存"
         username={null}
+        department={draft.department}
+        onDepartmentChange={(department) => setDraft(prev => ({ ...prev, department }))}
         displayName={draft.displayName}
         onDisplayNameChange={(value) => setDraft((prev) => ({ ...prev, displayName: value }))}
         password={draft.password}
@@ -436,6 +451,8 @@ function AccountDialog({
   submitText,
   username,
   displayName,
+  department,
+  onDepartmentChange,
   onDisplayNameChange,
   password,
   onPasswordChange,
@@ -452,7 +469,9 @@ function AccountDialog({
   loading: boolean;
   submitText: string;
   username: { value: string; onChange: (value: string) => void } | null;
+  department: string;
   displayName: string;
+  onDepartmentChange: (value: string) => void;
   onDisplayNameChange: (value: string) => void;
   password: string;
   onPasswordChange: (value: string) => void;
@@ -493,6 +512,9 @@ function AccountDialog({
               placeholder="例如 张三"
               onChange={(event) => onDisplayNameChange(event.target.value)}
             />
+          </LabeledField>
+          <LabeledField label="部门">
+            <Input value={department} maxLength={100} placeholder="部门编码或名称" onChange={event => onDepartmentChange(event.target.value)} />
           </LabeledField>
           <LabeledField label={passwordLabel}>
             <Input

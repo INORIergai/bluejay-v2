@@ -13,7 +13,7 @@ docker compose config --images
 docker compose build
 ```
 
-默认生成 `bluejay-v2:2.0.0-rc3`。根目录 Dockerfile 也支持 `docker build -t bluejay-v2:2.0.0-rc3 .`。构建需要基础镜像和软件包源，隔离环境应使用企业镜像源，或导入已构建的镜像。请勿使用旧的开发镜像覆盖本次构建。
+默认生成 `bluejay-v2:2.0.0-rc4`。根目录 Dockerfile 也支持 `docker build -t bluejay-v2:2.0.0-rc4 .`。构建需要基础镜像和软件包源，隔离环境应使用企业镜像源，或导入已构建的镜像。请勿使用旧的开发镜像覆盖本次构建。
 
 ### 从内网仓库拉取
 
@@ -51,24 +51,28 @@ docker compose up -d --no-build --force-recreate --wait --wait-timeout 120
 
 只更新镜像时保持项目名、卷名及端口设置不变，重新构建或拉取后运行 `docker compose up -d --no-build --wait`。已有管理员的密码不会重置。遇到意外的首次密码提示先检查卷挂载。旧版其他项目的卷和 Windows 用户目录不会自动迁移，请勿直接混用。
 
-## RC3 个人 M 盘与命令沙箱
+## RC4 个人 M 盘
 
-浏览器不会把本机盘符交给容器。未挂载时请上传文件。仅供 IT 在 Linux amd64 试点。先在服务器用受限身份挂载员工本人的 SMB 子目录，按受信任的工号台账核对登录账号与 /api/auth/me 的 tenant_id 和 id，不接受对话中的身份声明。将以下内容另存为 compose.personal.yaml，替换示例源目录、租户及用户 ID。每人一条绑定，严禁直接挂整盘或共享根。保留原有 /data 卷。
+默认不挂载。服务端不会连接员工本机磁盘。由 IT 使用受限 SMB 身份在服务器挂载本人专属目录。禁止使用整盘、共享根、管理员凭据或可被其他员工替换的父目录。按工号核对受信任账号与 /api/auth/me 的 tenant_id、id，目录映射使用系统用户 ID。不要把 SMB 密码写进 Compose 或对话。
 
-~~~yaml
-services:
-  bluejay:
-    volumes:
-      - type: bind
-        source: /srv/bluejay/employee-001
-        target: /mnt/bluejay-m/tenant_demo/user_REPLACE
-        read_only: true
-        bind:
-          create_host_path: false
+以下为单人 Bash 示例。在主机预先建立本人目录和 _agent_output 子目录。只读方案用 compose.personal.read.yaml，写入方案用 compose.personal.write.yaml，二者只选一个。写入方案仍要求个人根为只读，仅额外将同一个人的 _agent_output 子目录挂载为可写，UID 10001 需有对应权限。若 Docker、WSL 或 SMB 不支持这样的嵌套挂载，保持只读。不要改成可写根目录。
+
+~~~bash
+export BLUEJAY_PERSONAL_ROOT=/srv/bluejay/employee-001
+export BLUEJAY_TENANT_ID=tenant_demo
+export BLUEJAY_USER_ID=user_REPLACE
+docker compose -f compose.yaml -f compose.personal.write.yaml config --volumes
+docker compose -f compose.yaml -f compose.personal.write.yaml up -d --no-build --wait
 ~~~
 
-先用 docker compose -f compose.yaml -f compose.personal.yaml config --volumes 检查卷名，再用相同的 -f 组合执行 up -d --no-build --wait。在线部署将 compose.yaml 换成 compose.ghcr.yaml。源目录必须已经挂载，UID 10001 需要只读权限，挂载中断后先停止服务再检查来源。撤权后移除对应绑定并重建容器。
+在线版把 compose.yaml 换为 compose.ghcr.yaml。多人部署时按模板为每位用户添加独立绑定，目标路径和源目录均不可复用。重建前核对数据卷及挂载来源。断开或撤权后先停止服务核查，移除对应配置并重建。未挂载时可继续使用上传、下载。
 
-在会话中明确要求用 bluejay_drive 列出 M:/download 或读取 M:/download/demo.txt。映射只对该用户生效。目录最多返回 100 项，文件仅支持 UTF-8 的 txt、md、csv、json，限 64 KiB。拒绝链接、其他盘符、越界路径和可写挂载。切换“仅限沙箱”禁用该工具。不会自动写回 M 盘，不支持员工电脑直连、统一密码或临时跨用户放行。
+在交付物旁选择「保存到 M 盘」，输入文件名或已有子目录下的文件名，核对来源和目标后点击「仅允许本次」。需要目录时先单独新建并确认。也可要求员工使用 bluejay_drive_write。每次仅新建一个文件或目录，确认有效期十分钟。禁止覆盖、删除、跨用户和路径逃逸。切换「仅限沙箱」可停止授权。记录保存在 exportrequest，含本人、租户、会话、目标、摘要与结果。断网或写入出错时可能留下不完整文件，请先核对再另存，系统不会自动覆盖重试。
 
-使用 docker compose exec bluejay /app/harness-engine/native/landlock-run/packages/linux-x64/bin/landlock-run --probe 检查内核。若拒绝或没有完整强制执行，请先让 IT 验证内核和容器配置。不要启用特权模式。RC3 命令入口仅允许默认 /data/workspaces 下当前会话内只读的 ls、pwd、cat、wc、head、tail 和有限选项。文件生成走原有工作区工具。宿主机不支持 Landlock 时保留拒绝行为。
+支持已发布的 docx、xlsx、pptx、pdf、txt、md、csv、json，最大 16 MiB。文本工具最多 65536 字符。M 盘读取仍仅支持不超过 64 KiB 的 UTF-8 文本，列目录最多 100 项。脚本命令仍限 Landlock 会话目录只读白名单，禁止特权容器。
+
+## 账号及会话升级
+
+先备份原数据卷。SQLite 首次启动自动加 department 列。工号仍是 username。HR 批量建号文件为无表头 UTF-8，按工号、姓名、部门、可选 OIDC subject 排列，用逗号或制表符分隔。旧三列文件请勾选旧格式。建号最多 500 行，已有账号只更新非空部门。「仅回填已有账号部门」最多 15000 行，不新增账号。兼职工号须先确认主部门并去重。预览后再确认。
+
+默认关闭启动时的孤立会话清理。已删除会话不会自动恢复。若旧会话不可见，请在备份中按租户和用户 ID 核对 sessions 记录、关联员工及团队归属，检查前端筛选，勿关闭隔离或直接改归属。

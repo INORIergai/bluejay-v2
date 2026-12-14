@@ -50,3 +50,15 @@ describe('expanded employee presets', () => {
     expect(new Set(images)).toHaveLength(EXPANDED_EMPLOYEES.length);
   });
 });
+
+describe('Bluejay portrait library', () => {
+  it('resolves 100 distinct bundled portraits', () => {
+    const portraits = EMPLOYEE_AVATAR_PRESETS.filter(preset => preset.department);
+    expect(portraits).toHaveLength(100);
+    const urls = portraits.map(({key}) => employeeAvatarImage({
+      avatarKind: 'preset', avatarImage: '', avatarPreset: key,
+    }));
+    expect(new Set(urls).size).toBe(100);
+    expect(urls.every(url => url.includes('/portraits/'))).toBe(true);
+  });
+});

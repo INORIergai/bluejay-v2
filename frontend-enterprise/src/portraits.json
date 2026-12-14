@@ -1,0 +1,702 @@
+[
+  {
+    "key": "portrait-mold-tooling-engineer",
+    "label": "模具设计与维修专家",
+    "department": "制造与工程",
+    "text": "模",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-smt-process-engineer",
+    "label": "SMT 贴片工艺工程师",
+    "department": "制造与工程",
+    "text": "S",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-plc-automation-engineer",
+    "label": "自动化 PLC 编程专家",
+    "department": "制造与工程",
+    "text": "自",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-lab-testing-specialist",
+    "label": "实验室理化检测员",
+    "department": "制造与工程",
+    "text": "实",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-shopfloor-supervisor",
+    "label": "产线班组长 / 现场督导",
+    "department": "制造与工程",
+    "text": "产",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-esg-carbon-manager",
+    "label": "能源与双碳管理专家",
+    "department": "制造与工程",
+    "text": "能",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-iso-internal-auditor",
+    "label": "ISO 体系内审员",
+    "department": "制造与工程",
+    "text": "I",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-iqc-incoming-inspector",
+    "label": "IQC 来料检验专家",
+    "department": "制造与工程",
+    "text": "I",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-metrology-calibration",
+    "label": "计量校准工程师",
+    "department": "制造与工程",
+    "text": "计",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-reliability-test-engineer",
+    "label": "可靠性与环境测试专家",
+    "department": "制造与工程",
+    "text": "可",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-infosec-compliance",
+    "label": "信息安全与等保合规官",
+    "department": "研发与技术",
+    "text": "信",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-data-governance-lead",
+    "label": "数据治理与主数据专员",
+    "department": "研发与技术",
+    "text": "数",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-ocean-freight-specialist",
+    "label": "国际海运订舱专员",
+    "department": "供应链与贸易",
+    "text": "国",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-air-freight-dispatcher",
+    "label": "航空货运与急件调度官",
+    "department": "供应链与贸易",
+    "text": "航",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-bonded-warehouse-customs",
+    "label": "保税仓与关务复核专员",
+    "department": "供应链与贸易",
+    "text": "保",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-export-tax-rebate",
+    "label": "跨境税务与退税顾问",
+    "department": "财务法务",
+    "text": "跨",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-cold-chain-monitor",
+    "label": "生鲜冷链物流监控官",
+    "department": "供应链与贸易",
+    "text": "生",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-sqe-supplier-quality",
+    "label": "供应商开发与驻厂 SQE",
+    "department": "制造与工程",
+    "text": "供",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-fpa-budget-analyst",
+    "label": "预算编制与经营分析 FP&A",
+    "department": "财务法务",
+    "text": "预",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-treasury-cashflow",
+    "label": "资金司库与现金流管家",
+    "department": "财务法务",
+    "text": "资",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-ma-investment-advisor",
+    "label": "投融资与并购顾问",
+    "department": "财务法务",
+    "text": "投",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-ar-credit-controller",
+    "label": "应收账款与信用风控官",
+    "department": "财务法务",
+    "text": "应",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-internal-control-auditor",
+    "label": "内控与反舞弊审计师",
+    "department": "财务法务",
+    "text": "内",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-gov-grant-specialist",
+    "label": "政府补贴与项目申报专家",
+    "department": "企划与咨询",
+    "text": "政",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-erp-sap-consultant",
+    "label": "ERP / SAP 实施顾问",
+    "department": "研发与技术",
+    "text": "E",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-mes-system-engineer",
+    "label": "MES 制造执行系统专家",
+    "department": "研发与技术",
+    "text": "M",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-rpa-automation-builder",
+    "label": "低代码与 RPA 流程自动化师",
+    "department": "研发与技术",
+    "text": "低",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-cloud-finops-architect",
+    "label": "云架构与 FinOps 成本优化师",
+    "department": "研发与技术",
+    "text": "云",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-dba-database-expert",
+    "label": "数据库 DBA 性能专家",
+    "department": "研发与技术",
+    "text": "数",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-it-helpdesk-engineer",
+    "label": "企业 IT 运维与桌面支持",
+    "department": "研发与技术",
+    "text": "企",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-bp-pitch-writer",
+    "label": "商业计划书 BP 撰稿专家",
+    "department": "企划与咨询",
+    "text": "商",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-market-research-analyst",
+    "label": "市场调研与用户洞察专家",
+    "department": "企划与咨询",
+    "text": "市",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-od-compensation-advisor",
+    "label": "组织发展 OD 与薪酬顾问",
+    "department": "办公与职能",
+    "text": "组",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-talent-review-specialist",
+    "label": "绩效考核与人才盘点官",
+    "department": "办公与职能",
+    "text": "绩",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-employer-brand-lead",
+    "label": "企业文化与雇主品牌官",
+    "department": "产品与运营",
+    "text": "企",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-meeting-minutes-scribe",
+    "label": "会议同传与纪要速记官",
+    "department": "办公与职能",
+    "text": "会",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-channel-partner-manager",
+    "label": "渠道代理与经销商经理",
+    "department": "产品与运营",
+    "text": "渠",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-expo-event-planner",
+    "label": "展会策划与线下活动官",
+    "department": "产品与运营",
+    "text": "展",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-community-crm-ops",
+    "label": "私域社群与会员运营官",
+    "department": "产品与运营",
+    "text": "私",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-overseas-growth-marketer",
+    "label": "海外社媒与独立站增长官",
+    "department": "产品与运营",
+    "text": "海",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-presales-solution-architect",
+    "label": "售前解决方案架构师",
+    "department": "企划与咨询",
+    "text": "售",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-commercial-bid-writer",
+    "label": "招投标商务标制作专家",
+    "department": "办公与职能",
+    "text": "招",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-facility-plant-planner",
+    "label": "基建工程与厂房规划师",
+    "department": "制造与工程",
+    "text": "基",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-fleet-asset-manager",
+    "label": "车队调度与资产管理员",
+    "department": "供应链与贸易",
+    "text": "车",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-workplace-facility-ops",
+    "label": "物业与办公空间管家",
+    "department": "办公与职能",
+    "text": "物",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-gmp-medtech-advisor",
+    "label": "医疗器械与 GMP 合规顾问",
+    "department": "制造与工程",
+    "text": "医",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-corporate-catering-lead",
+    "label": "餐饮与团膳营养督导",
+    "department": "办公与职能",
+    "text": "餐",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-crisis-pr-commander",
+    "label": "危机公关与舆情指挥官",
+    "department": "产品与运营",
+    "text": "危",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-digital-transformation-lead",
+    "label": "数字化转型首席顾问",
+    "department": "企划与咨询",
+    "text": "数",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-board-secretary-advisor",
+    "label": "董事会秘书与治理顾问",
+    "department": "财务法务",
+    "text": "董",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-quality-anomaly-analyst",
+    "label": "品质异常分析专家",
+    "department": "制造与工程",
+    "text": "品",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-equipment-maintenance",
+    "label": "设备运维专家",
+    "department": "制造与工程",
+    "text": "设",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-project-proposal-advisor",
+    "label": "课题企划顾问",
+    "department": "企划与咨询",
+    "text": "课",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-ppt-slide-master",
+    "label": "PPT 资料大师",
+    "department": "企划与咨询",
+    "text": "P",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-customs-logistics-advisor",
+    "label": "物流海关顾问",
+    "department": "供应链与贸易",
+    "text": "物",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-engineering-bidding-estimator",
+    "label": "工事报价比价专家",
+    "department": "供应链与贸易",
+    "text": "工",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-sop-process-consultant",
+    "label": "SOP 咨询顾问",
+    "department": "企划与咨询",
+    "text": "S",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-personal-biz-coordinator",
+    "label": "个人业务统筹顾问",
+    "department": "企划与咨询",
+    "text": "个",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-pmc-scheduler",
+    "label": "生产排程 PMC 专员",
+    "department": "制造与工程",
+    "text": "生",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-lean-process-engineer",
+    "label": "工艺与精益改善 IE",
+    "department": "制造与工程",
+    "text": "工",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-ehs-safety-officer",
+    "label": "EHS 安全环保专员",
+    "department": "制造与工程",
+    "text": "E",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-wms-warehouse-lead",
+    "label": "仓储 WMS 调度专家",
+    "department": "供应链与贸易",
+    "text": "仓",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-trade-docs-specialist",
+    "label": "外贸单证与信用证专家",
+    "department": "供应链与贸易",
+    "text": "外",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-cost-accounting-analyst",
+    "label": "成本核算与 BOM 分析师",
+    "department": "企划与咨询",
+    "text": "成",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-supply-risk-monitor",
+    "label": "供应链风险与交期预警官",
+    "department": "供应链与贸易",
+    "text": "供",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-aftersales-tech-support",
+    "label": "售后技术支持工程师",
+    "department": "制造与工程",
+    "text": "售",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-npd-rd-manager",
+    "label": "新品研发 NPD 顾问",
+    "department": "制造与工程",
+    "text": "新",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-supplier-audit-officer",
+    "label": "招采寻源与供应商评估官",
+    "department": "供应链与贸易",
+    "text": "招",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-customer-8d-specialist",
+    "label": "客诉与 8D 改善专家",
+    "department": "制造与工程",
+    "text": "客",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-okr-review-advisor",
+    "label": "经营复盘与 OKR 督办顾问",
+    "department": "企划与咨询",
+    "text": "经",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-fullstack-dev",
+    "label": "全栈代码工程师",
+    "department": "研发与技术",
+    "text": "全",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-ui-designer",
+    "label": "产品与 UI 设计师",
+    "department": "产品与运营",
+    "text": "产",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-finance-auditor",
+    "label": "财务审计专员",
+    "department": "财务法务",
+    "text": "财",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-legal-counsel",
+    "label": "合同法务官",
+    "department": "财务法务",
+    "text": "合",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-office-assistant",
+    "label": "企业全能办公助理",
+    "department": "办公与职能",
+    "text": "企",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-bidding-compliance",
+    "label": "招投标合规官",
+    "department": "办公与职能",
+    "text": "招",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-devops-security",
+    "label": "运维与安全专家",
+    "department": "研发与技术",
+    "text": "运",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-hr-marketing",
+    "label": "HR 与市场运营官",
+    "department": "产品与运营",
+    "text": "H",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-data-analyst",
+    "label": "数据分析与 BI 专家",
+    "department": "研发与技术",
+    "text": "数",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-customer-success",
+    "label": "客户成功与销售顾问",
+    "department": "产品与运营",
+    "text": "客",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-system-architect",
+    "label": "首席系统架构师",
+    "department": "研发与技术",
+    "text": "首",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-ai-researcher",
+    "label": "AI 算法研究员",
+    "department": "研发与技术",
+    "text": "A",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-qa-engineer",
+    "label": "QA 自动化测试工程师",
+    "department": "研发与技术",
+    "text": "Q",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-frontend-engineer",
+    "label": "前端交互工程师",
+    "department": "研发与技术",
+    "text": "前",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-iot-hardware",
+    "label": "硬件与物联网工程师",
+    "department": "研发与技术",
+    "text": "硬",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-supply-chain",
+    "label": "供应链与采购专家",
+    "department": "办公与职能",
+    "text": "供",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-pmo-director",
+    "label": "PMO 项目总监",
+    "department": "办公与职能",
+    "text": "P",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-knowledge-curator",
+    "label": "知识库与文档管理员",
+    "department": "办公与职能",
+    "text": "知",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-global-translator",
+    "label": "跨境与多语种翻译官",
+    "department": "办公与职能",
+    "text": "跨",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-learning-coach",
+    "label": "企业内训与成长导师",
+    "department": "办公与职能",
+    "text": "企",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-admin-concierge",
+    "label": "行政与差旅管家",
+    "department": "办公与职能",
+    "text": "行",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-wellness-advisor",
+    "label": "企业健康与 EAP 顾问",
+    "department": "办公与职能",
+    "text": "企",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-strategy-consultant",
+    "label": "战略与商业分析师",
+    "department": "产品与运营",
+    "text": "战",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-content-creator",
+    "label": "短视频与内容策划",
+    "department": "产品与运营",
+    "text": "短",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-pr-copywriter",
+    "label": "品牌公关与文案官",
+    "department": "产品与运营",
+    "text": "品",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-enterprise-sales",
+    "label": "政企大客户经理",
+    "department": "产品与运营",
+    "text": "政",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-ecommerce-ops",
+    "label": "电商直播与选品运营",
+    "department": "产品与运营",
+    "text": "电",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-tax-planner",
+    "label": "税务筹划师",
+    "department": "财务法务",
+    "text": "税",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-ip-patent",
+    "label": "知识产权与专利顾问",
+    "department": "财务法务",
+    "text": "知",
+    "tone": "blue"
+  },
+  {
+    "key": "portrait-chief-of-staff",
+    "label": "首席幕僚长 / CEO 参谋",
+    "department": "财务法务",
+    "text": "首",
+    "tone": "blue"
+  }
+]

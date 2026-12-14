@@ -97,7 +97,7 @@ def main():
     from sqlmodel import Session, select
 
     with Session(engine) as db:
-        installed = inspect(engine).has_table("users") and db.exec(select(User).limit(1)).first()
+        installed = inspect(engine).has_table("users") and db.exec(select(User.id).limit(1)).first()
     if not installed and not os.getenv("STAFFDECK_INITIAL_ADMIN_PASSWORD"):
         if os.getenv("STAFFDECK_HEADLESS") == "true":
             raise SystemExit("Set BLUEJAY_INITIAL_ADMIN_PASSWORD (12+ characters) for first startup")

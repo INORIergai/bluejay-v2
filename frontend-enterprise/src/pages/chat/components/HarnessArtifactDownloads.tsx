@@ -35,6 +35,29 @@ export default function HarnessArtifactDownloads({
 }: HarnessArtifactDownloadsProps) {
   const [downloading, setDownloading] = useState('');
 
+  const [driveFile, setDriveFile] = useState<HarnessWorkspaceArtifact | null>(null);
+  const [target, setTarget] = useState('');
+  const [sending, setSending] = useState(false);
+  useEffect(() => { setDriveFile(null); }, [sessionId]);
+
+  async function prepareDrive(mkdir: boolean) {
+    if (!driveFile || !target.trim() || sending) return;
+    setSending(true);
+    try {
+      await api.post('/api/bluejay/drive/' + encodeURIComponent(sessionId), {
+        operation: mkdir ? 'mkdir' : 'artifact',
+        target: 'M:/_agent_output/' + target.trim(),
+        ...(mkdir ? {} : { task_frame_id: driveFile.task_frame_id, path: driveFile.path }),
+      });
+      setDriveFile(null);
+      window.dispatchEvent(new Event('bluejay-drive-review'));
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : '请检查个人 M 盘授权及目标路径');
+    } finally {
+      setSending(false);
+    }
+  }
+
   if (artifacts.length === 0) return null;
 
   async function downloadArtifact(artifact: HarnessWorkspaceArtifact) {
@@ -66,6 +89,26 @@ export default function HarnessArtifactDownloads({
         <span>生成文件</span>
         {artifacts.map(file=><button key={file.task_frame_id+file.path} type="button" className="max-w-36 truncate text-xs text-blue-600" onClick={()=>window.dispatchEvent(new CustomEvent('bluejay-preview',{detail:{session:sessionId,file}}))}>预览 {artifactFilename(file.path)}</button>)}
       </div>
+      <div className="flex flex-wrap gap-3">
+        {artifacts.filter(file => /\.(docx|xlsx|pptx|pdf|md|txt|json|csv)$/i.test(file.path)).map(file =>
+          <button key={file.task_frame_id + ':' + file.path} type="button" className="max-w-full truncate text-xs text-blue-700"
+            onClick={() => { setDriveFile(file); setTarget(artifactFilename(file.path)); }}>
+            保存到 M 盘 · {artifactFilename(file.path)}
+          </button>)}
+      </div>
+      {driveFile && <div className="space-y-2 rounded-lg border bg-white p-3 text-xs text-slate-700">
+        <p className="break-all">来源文件 {driveFile.path}</p>
+        <label className="flex flex-wrap items-center gap-1">M:/_agent_output/
+          <input className="min-w-0 flex-1 rounded border p-2" value={target} aria-label="个人输出目录下的文件或目录名"
+            onChange={e => setTarget(e.target.value)} />
+        </label>
+        <p>文件名可包含已有子目录。新建目录时只填写目录名。确认后仅执行一次，不覆盖同名文件。</p>
+        <div className="flex gap-4">
+          <button type="button" disabled={sending} className="text-blue-700" onClick={() => prepareDrive(false)}>核对并保存</button>
+          <button type="button" disabled={sending} onClick={() => prepareDrive(true)}>新建目录</button>
+          <button type="button" onClick={() => setDriveFile(null)}>取消</button>
+        </div>
+      </div>}
       <div className={CHAT_ARTIFACT_LIST_CLASS}>
         {artifacts.map((artifact) => {
           const identity = `${artifact.task_frame_id}\u001f${artifact.path}`;

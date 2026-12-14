@@ -6,22 +6,22 @@ import {
   type EnterpriseAuthUser,
 } from './auth';
 
-import avatarAfterSales from './assets/staffdeck/staffdeck-avatar-after-sales.png';
-import avatarCommerce from './assets/staffdeck/staffdeck-avatar-commerce.png';
+import avatarAfterSales from './assets/portraits/admin-concierge.png';
+import avatarCommerce from './assets/portraits/finance-auditor.png';
 import avatarData from './assets/staffdeck/staffdeck-avatar-data.png';
 import avatarDefault from './assets/staffdeck/staffdeck-avatar-default.png';
 import avatarKnowledge from './assets/staffdeck/staffdeck-avatar-knowledge.png';
 import avatarMarketing from './assets/staffdeck/staffdeck-avatar-marketing.png';
-import avatarOps from './assets/staffdeck/staffdeck-avatar-ops.png';
+import avatarOps from './assets/portraits/hr-marketing.png';
 import avatarOverall from './assets/staffdeck/staffdeck-avatar-overall.png';
 import avatarProcurement from './assets/staffdeck/staffdeck-avatar-procurement.png';
 import avatarProject from './assets/staffdeck/staffdeck-avatar-project.png';
-import avatarQuality from './assets/staffdeck/staffdeck-avatar-quality.png';
+import avatarQuality from './assets/portraits/legal-counsel.png';
 import avatarSales from './assets/staffdeck/staffdeck-avatar-sales.png';
-import jaydesk from './assets/jay-desk.svg';
-import jayoffice from './assets/jay-office.svg';
-import jaydev from './assets/jay-dev.svg';
-import avatarService from './assets/staffdeck/staffdeck-avatar-service.png';
+import jaydesk from './assets/portraits/personal-biz-coordinator.png';
+import jayoffice from './assets/portraits/office-assistant.png';
+import jaydev from './assets/portraits/fullstack-dev.png';
+import avatarService from './assets/portraits/it-helpdesk-engineer.png';
 
 export type EmployeeProfile = {
   roleKey: string;
@@ -37,7 +37,15 @@ export type EmployeeProfile = {
   workModes: string[];
 };
 
+import portraits from './portraits.json';
+
+const files = import.meta.glob<string>('./assets/portraits/*.png', { eager: true, import: 'default' });
+const portraitImages = Object.fromEntries(portraits.map(({key}) => [
+  key, files['./assets/portraits/' + key.slice('portrait-'.length) + '.png'],
+]));
+
 export type EmployeeAvatarPreset = {
+  department?: string;
   key: string;
   label: string;
   text: string;
@@ -64,9 +72,7 @@ type EmployeeAgentLike = {
 };
 
 export const EMPLOYEE_AVATAR_PRESETS: EmployeeAvatarPreset[] = [
-  { key: 'jay-desk', label: '通用工作区', text: '通', tone: 'blue' },
-  { key: 'jay-office', label: '办公助理', text: '办', tone: 'blue' },
-  { key: 'jay-dev', label: '开发工程师', text: '开', tone: 'blue' },
+  ...portraits,
   { key: 'service-orbit', label: '研发员工', text: '研', tone: 'teal' },
   { key: 'after-sales-seal', label: '行政员工', text: '行', tone: 'copper' },
   { key: 'knowledge-node', label: '知识运营员工', text: '知', tone: 'olive' },
@@ -83,6 +89,7 @@ export const EMPLOYEE_AVATAR_PRESETS: EmployeeAvatarPreset[] = [
 export const DEFAULT_AVATAR_PRESET = 'service-orbit';
 
 const PRESET_AVATAR_IMAGES: Record<string, string> = {
+  ...portraitImages,
   'jay-desk': jaydesk,
   'jay-office': jayoffice,
   'jay-dev': jaydev,
@@ -398,13 +405,18 @@ export function employeeProfile(agent?: AgentProfileRead | null): EmployeeProfil
   const isOverall = Boolean(agent?.is_overall);
   // Resolve RC2 defaults without overwriting administrator customizations.
   const defaults: Record<string, [string, string]> = {
-    'bluejay-workspace': ['service-orbit', 'jay-desk'],
-    'bluejay-office-assistant': ['project-board', 'jay-office'],
-    'bluejay-fullstack-engineer': ['data-insight', 'jay-dev'],
+    'bluejay-workspace': ['service-orbit', 'portrait-personal-biz-coordinator'],
+    'bluejay-office-assistant': ['project-board', 'portrait-office-assistant'],
+    'bluejay-fullstack-engineer': ['data-insight', 'portrait-fullstack-dev'],
   };
   const mapping = agent && defaults[agent.id];
   const selected = stringFromMeta(metadata, 'avatar_preset');
-  const avatarPreset = mapping && (!selected || selected === mapping[0]) ? mapping[1] : selected || preset.key;
+  const legacy: Record<string, string> = {
+    'jay-desk': 'portrait-personal-biz-coordinator', 'jay-dev': 'portrait-fullstack-dev',
+    'jay-office': 'portrait-office-assistant',
+  };
+  const avatarPreset = mapping && (!selected || selected === mapping[0])
+    ? mapping[1] : legacy[selected] || selected || preset.key;
   const avatarKind = stringFromMeta(metadata, 'avatar_kind') === 'upload' && (stringFromMeta(metadata, 'avatar_image') || stringFromMeta(metadata, 'avatar_resource_url'))
     ? 'upload'
     : 'preset';
@@ -505,7 +517,7 @@ export function employeeBlankMetadata(currentMetadata: Record<string, unknown> =
     avatar_text: stringFromMeta(currentMetadata, 'avatar_text') || '员',
     avatar_tone: stringFromMeta(currentMetadata, 'avatar_tone') || 'teal',
     avatar_kind: stringFromMeta(currentMetadata, 'avatar_kind') || 'preset',
-    avatar_preset: stringFromMeta(currentMetadata, 'avatar_preset') || EMPLOYEE_AVATAR_PRESETS[0].key,
+    avatar_preset: stringFromMeta(currentMetadata, 'avatar_preset') || 'portrait-personal-biz-coordinator',
     onboarded_at: currentMetadata.onboarded_at || new Date().toISOString().slice(0, 10),
     work_styles: asStringArray(currentMetadata.work_styles),
     expertise_tags: asStringArray(currentMetadata.expertise_tags),

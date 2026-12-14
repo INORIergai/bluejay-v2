@@ -225,13 +225,15 @@ def review(
 
 
 class Employee(BaseModel):
+    department: str = Field(default="", max_length=100)
     username: str = Field(pattern=r"^[a-zA-Z0-9_.-]{1,64}$")
     display_name: str = Field(min_length=1, max_length=80)
     subject: str = Field(default="", max_length=255)
 
 
 class Batch(BaseModel):
-    employees: list[Employee] = Field(min_length=1, max_length=500)
+    employees: list[Employee] = Field(min_length=1, max_length=15000)
+    departments_only: bool = False
     confirm: bool = False
 
 
@@ -253,7 +255,15 @@ def provision(
     issuer = os.getenv("BLUEJAY_OIDC_ISSUER", "")
     seen = set()
     subjects = set()
+    if not batch.departments_only and len(batch.employees) > 500:
+        raise HTTPException(422, "建号每批最多 500 人")
+    accounts = {}
+    for offset in range(0, len(batch.employees), 500):
+        names = [item.username for item in batch.employees[offset:offset + 500]]
+        for account in db.exec(select(User).where(User.tenant_id == user.tenant_id, User.username.in_(names))):
+            accounts[account.username] = account
     skipped = []
+    updated = []
     added = []
     for item in batch.employees:
         key = item.username.casefold()
@@ -265,10 +275,19 @@ def provision(
             not issuer or db.get(DirectoryIdentity, (user.tenant_id, item.subject, issuer))
         ):
             raise HTTPException(409, "未配置 SSO 或身份已绑定")
-        if db.exec(
-            select(User).where(User.tenant_id == user.tenant_id, User.username == item.username)
-        ).first():
+        department = item.department.strip()
+        existing = accounts.get(item.username)
+        if batch.departments_only and not existing:
             skipped.append(item.username)
+            continue
+        if existing:
+            if department and department != existing.department and existing.source == "web":
+                updated.append(item.username)
+                if batch.confirm:
+                    existing.department = department
+                    db.add(existing)
+            else:
+                skipped.append(item.username)
             continue
         added.append(item.username)
         if batch.confirm:
@@ -276,6 +295,7 @@ def provision(
                 tenant_id=user.tenant_id,
                 username=item.username,
                 display_name=item.display_name,
+                department=department or None,
                 role="member",
                 password_hash=hash_password(secrets.token_urlsafe(48)),
             )
@@ -288,4 +308,4 @@ def provision(
                 )
     if batch.confirm:
         db.commit()
-    return dict(added=added, skipped=skipped, confirmed=batch.confirm)
+    return dict(added=added, updated=updated, skipped=skipped, confirmed=batch.confirm)

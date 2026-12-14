@@ -43,6 +43,7 @@ import {
 import AccountsPage from "./pages/AccountsPage";
 import AgentsPage from "./pages/AgentsPage";
 import ChannelsPage from "./pages/ChannelsPage";
+import PortraitPicker from "./components/PortraitPicker";
 import BluejayPanel from "./BluejayPanel";
 import ChatPage from "./pages/chat/ChatPage";
 import ChatGalleryPage from "./pages/chat/ChatGalleryPage";
@@ -155,6 +156,7 @@ function Shell({
     const stored = window.localStorage.getItem(ENTERPRISE_SIDEBAR_STORAGE_KEY);
     return stored == null ? true : stored === "1";
   });
+  const [portrait, setPortrait] = useState("");
   const [agentCreateOpen, setAgentCreateOpen] = useState(false);
   const [agentForm, setAgentForm] =
     useState<AgentCreateFormState>(EMPTY_AGENT_FORM);
@@ -426,6 +428,7 @@ function Shell({
       : employeeProfile(selectedAgent).roleName
     : "-";
   function openCreateAgentModal() {
+    setPortrait("");
     setAgentForm({
       ...EMPTY_AGENT_FORM,
       copyFromAgentId: (isTeamScope(selectedAgentId) ? "" : selectedAgentId) || sourceAgents[0]?.id || "",
@@ -484,6 +487,9 @@ function Shell({
       "";
     const baseMetadata = {
       ...sourceMetadata,
+      ...(portrait && !isPersonalTwin ? {
+        avatar_kind: "preset", avatar_preset: portrait, avatar_image: "", avatar_resource_url: "",
+      } : {}),
       system_prompt_summary: description,
       owner_user_id: auth.user.id,
       owner_username: auth.user.username,
@@ -925,6 +931,7 @@ function Shell({
                 ))}
               </div>
             </div>
+            {!creatingPersonalTwin && <PortraitPicker value={portrait} onChange={setPortrait} />}
             {creatingPersonalTwin && existingPersonalTwin ? (
               <ExistingPersonalTwin
                 agent={existingPersonalTwin}

@@ -134,6 +134,44 @@ from io import BytesIO
 from docx import Document
 
 
+def test_personal_drive(c, headers, sid, files, got):
+    # Only run against disposable synthetic mounts.
+    out = Path("/mnt/bluejay-m/tenant_demo/distribution-admin/_agent_output")
+    folder = "qa-" + secrets.token_hex(5)
+    target = "M:/_agent_output/" + folder
+
+    def plan(destination, **kwargs):
+        return c.post("/api/bluejay/drive/" + sid, json=dict(target=destination, **kwargs), headers=headers)
+
+    def decide(response, choice="allow"):
+        assert response.status_code == 200, response.text[:100]
+        return c.post("/api/bluejay/exports/" + response.json()["id"] + "/" + choice, headers=headers)
+
+    for path in ["M:/test", "M:/_agent_output/../test", "D:/test"]:
+        assert plan(path, operation="mkdir").status_code == 409
+    request = plan(target, operation="mkdir")
+    assert not (out / folder).exists()
+    assert decide(request).json()["state"] == "done"
+    assert decide(request).status_code == 409
+    denied = plan(target + "/deny.txt", operation="text", content="private")
+    assert decide(denied, "deny").json()["state"] == "denied"
+    assert not (out / folder / "deny.txt").exists()
+    race = plan(target + "/race.txt", operation="text", content="new")
+    (out / folder / "race.txt").write_bytes(b"existing")
+    assert decide(race).status_code == 409
+    assert (out / folder / "race.txt").read_bytes() == b"existing"
+    assert {"weekly.xlsx", "weekly.docx"} <= got.keys()
+    for item in files:
+        name = item["path"]
+        args = dict(operation="artifact", task_frame_id=item["task_frame_id"], path=name)
+        request = plan(target + "/" + name, **args)
+        assert not (out / folder / name).exists()
+        assert decide(request).json()["state"] == "done"
+        assert (out / folder / name).read_bytes() == got[name]
+        assert plan(target + "/" + name, **args).status_code == 409
+    print("PASS personal drive: mkdir, deny, replay, race, docx, xlsx", flush=True)
+
+
 def run(c):
     with Session(engine) as db:
         db.add(
@@ -197,7 +235,8 @@ def run(c):
                         columns=["行动项", "负责人", "状态"],
                         rows=[["核对数据", "项目组", "进行中"], ["安排试点", "运营组", "待确认"]],
                     ),
-                )
+                ),
+                ("render_office", dict(path="weekly.xlsx", title="周报", columns=["任务"], rows=[["核对数据"]])),
             ],
         ),
     ]:
@@ -228,7 +267,9 @@ def run(c):
             assert download.status_code == 200, download.text[:100]
             got[item["path"]] = download.content
         if role == "office-assistant":
-            item = files[0]
+            item = next(item for item in files if item["path"] == "weekly.docx")
+            if os.getenv("BLUEJAY_TEST_PERSONAL_MOUNT") == "1":
+                test_personal_drive(c, headers, sid, files, got)
             preview = c.get(
                 "/api/chat/sessions/" + sid + "/artifacts/" + item["task_frame_id"],
                 params=dict(path=item["path"], tenant_id="tenant_demo", preview=True),

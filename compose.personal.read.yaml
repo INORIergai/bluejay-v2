@@ -1,0 +1,9 @@
+services:
+  bluejay:
+    volumes:
+      - type: bind
+        source: ${BLUEJAY_PERSONAL_ROOT:?Set personal directory}
+        target: /mnt/bluejay-m/${BLUEJAY_TENANT_ID:?Set tenant ID}/${BLUEJAY_USER_ID:?Set user ID}
+        read_only: true
+        bind:
+          create_host_path: false

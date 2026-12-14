@@ -1,4 +1,5 @@
-import { CheckOutlined, UploadOutlined } from '../icons';
+import PortraitPicker from './PortraitPicker';
+import { UploadOutlined } from '../icons';
 import {
   Button,
   Dialog,
@@ -134,42 +135,8 @@ export default function EmployeeAvatarEditor({
             </div>
           </div>
 
-          <section className="space-y-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <strong className="text-[13px] text-foreground">默认头像</strong>
-              <span className="text-xs text-muted-foreground">选择一个适合岗位的默认头像。</span>
-            </div>
-            <div className="grid grid-cols-3 gap-2.5">
-              {EMPLOYEE_AVATAR_PRESETS.map((preset) => {
-                const active = mode === 'preset' && selectedPreset === preset.key;
-                return (
-                  <button
-                    key={preset.key}
-                    type="button"
-                    data-active={active}
-                    onClick={() => {
-                      setSelectedPreset(preset.key);
-                      setMode('preset');
-                    }}
-                    className="grid min-h-[88px] min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-[14px] border border-border bg-(--surface) p-3 text-left text-foreground transition-all hover:-translate-y-px hover:border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] hover:shadow-[0_14px_30px_rgba(30,24,16,0.08)] data-[active=true]:-translate-y-px data-[active=true]:border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] data-[active=true]:shadow-[0_14px_30px_rgba(30,24,16,0.08)]"
-                  >
-                    <EmployeeAvatar
-                      profile={{
-                        avatarKind: 'preset',
-                        avatarImage: '',
-                        avatarPreset: preset.key,
-                        avatarText: preset.text,
-                        avatarTone: preset.tone,
-                      }}
-                      size={52}
-                    />
-                    <span className="min-w-0 truncate text-left font-[760]">{preset.label}</span>
-                    {active && <CheckOutlined className="text-accent" />}
-                  </button>
-                );
-              })}
-            </div>
-          </section>
+          <PortraitPicker includeLegacy value={mode === 'preset' ? selectedPreset : ''}
+            onChange={key => { setSelectedPreset(key); setMode('preset'); }} />
 
           <button
             type="button"

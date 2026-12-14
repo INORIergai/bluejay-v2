@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     package_config_files: dict[str, str] = {}
     package_worker_token: str = ''
     demo_seed_enabled: bool = False
-    startup_orphan_cleanup_enabled: bool = True
+    startup_orphan_cleanup_enabled: bool = False
     app_name: str = "Bluejay"
     database_url: str = "sqlite:///./skill_agent_loop.db"
     app_secret: str

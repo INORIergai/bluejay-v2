@@ -181,6 +181,11 @@ def _migrate_sqlite_skill_schema() -> None:
                     )
                 )
             _migrate_user_source_backfill(conn)
+            migration = {"id": "bluejay_user_department_v1"}
+            if not conn.execute(text("SELECT id FROM app_data_migrations WHERE id=:id"), migration).first():
+                if "department" not in user_columns:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN department VARCHAR(100)"))
+                conn.execute(text("INSERT INTO app_data_migrations (id) VALUES (:id)"), migration)
 
         if "sessions" in tables:
             session_columns = {column["name"] for column in inspector.get_columns("sessions")}

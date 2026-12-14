@@ -130,6 +130,84 @@ def propose(db, ctx, operation, name, content=""):
     return {"state": "pending", "id": item.id, "message": "等待本人确认，尚未执行"}
 
 
+class DriveAction(BaseModel):
+    operation: Literal["mkdir", "text", "artifact"]
+    target: str = Field(min_length=1, max_length=1024)
+    content: str = Field(default="", max_length=65536)
+    task_frame_id: str = Field(default="", max_length=200)
+    path: str = Field(default="", max_length=1024)
+
+
+def owned_session(db, user, session_id):
+    from app.db.models import ChatSession
+    session = db.get(ChatSession, session_id)
+    if not session or session.user_id != user.id or session.tenant_id != user.tenant_id:
+        raise ValueError("Session unavailable")
+
+
+def drive_data(db, user, session_id, action):
+    from app.bluejay_drive import TEXT, MAX_EXPORT
+    from app.api.chat import open_published_artifact
+
+    owned_session(db, user, session_id)
+    suffix = Path(action.target).suffix.lower()
+    if action.operation == "mkdir":
+        return None
+    if action.operation == "text":
+        if suffix not in TEXT or "\0" in action.content:
+            raise ValueError("Invalid document")
+        return action.content.encode("utf-8")
+    if suffix not in TEXT | {".docx", ".xlsx", ".pptx", ".pdf"} or suffix != Path(action.path).suffix.lower():
+        raise ValueError("Invalid artifact type")
+    opened, _, digest = open_published_artifact(
+        db, user.tenant_id, user, session_id, action.task_frame_id, action.path
+    )
+    try:
+        if opened.size > MAX_EXPORT:
+            raise ValueError("File too large")
+        data = b"".join(opened.iter_bytes())
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError("Source changed")
+        return data
+    finally:
+        opened.close()
+
+
+@router.post("/drive/{session_id}")
+def prepare_drive(session_id: str, action: DriveAction, user: User = Depends(get_current_user),
+                  db: Session = Depends(get_session)):
+    from app.bluejay_drive import write_target
+
+    if export_mode(db, user.tenant_id, user.id) != "confirm":
+        raise HTTPException(403, "当前仅限沙箱")
+    try:
+        owned_session(db, user, session_id)
+        write_target(user.tenant_id, user.id, action.target, check_only=True)
+        data = drive_data(db, user, session_id, action)
+    except (ValueError, OSError):
+        log.warning("drive denied tenant=%s owner=%s session=%s", user.tenant_id, user.id, session_id)
+        raise HTTPException(409, "请检查本人 M 盘输出挂载、目录、文件类型和重名情况") from None
+    item = ExportRequest(
+        tenant=user.tenant_id, owner=user.id, session_id=session_id,
+        operation="drive_" + action.operation, target=action.target,
+        payload=encrypt_secret(action.model_dump_json()),
+        previous=hashlib.sha256(data or b"").hexdigest(), expires=int(time.time()) + 600,
+    )
+    db.add(item)
+    db.commit()
+    return {"id": item.id, "state": "pending", "message": "请在本人确认中核对来源及目标，仅允许本次。尚未写入。"}
+
+
+def export_description(row):
+    raw = decrypt_secret(row.payload)
+    if not row.operation.startswith("drive_"):
+        return raw
+    action = DriveAction.model_validate_json(raw)
+    if action.operation == "artifact":
+        return f"来源文件 {action.path} · SHA-256 {row.previous}"
+    return action.content if action.operation == "text" else "新建一个空目录"
+
+
 @router.get("/exports")
 def exports(user: User = Depends(get_current_user), db: Session = Depends(get_session)):
     rows = db.exec(
@@ -146,7 +224,7 @@ def exports(user: User = Depends(get_current_user), db: Session = Depends(get_se
             target=r.target,
             operation=r.operation,
             session=r.session_id,
-            content=decrypt_secret(r.payload),
+            content=export_description(r),
             previous=r.previous,
         )
         for r in rows
@@ -180,7 +258,16 @@ def decide(
     db.commit()
     row = db.get(ExportRequest, key)
     try:
-        if state == "executing":
+        if state == "executing" and row.operation.startswith("drive_"):
+            from app.bluejay_drive import write_target
+            action = DriveAction.model_validate_json(decrypt_secret(row.payload))
+            data = drive_data(db, user, row.session_id, action)
+            if (row.target != action.target or row.operation != "drive_" + action.operation
+                    or hashlib.sha256(data or b"").hexdigest() != row.previous):
+                raise ValueError("Source changed")
+            write_target(row.tenant, row.owner, row.target, data)
+            row.state = "done"
+        elif state == "executing":
             path = export_path(row.tenant, row.owner, Path(row.target).name)
             if str(path) != row.target or fingerprint(path) != row.previous:
                 raise ValueError("Target changed")
@@ -192,10 +279,12 @@ def decide(
                     out.write(decrypt_secret(row.payload))
                 tmp.replace(path)
             row.state = "done"
-    except (OSError, ValueError):
+    except (OSError, ValueError, HTTPException):
         row.state = "failed"
         raise HTTPException(409, "Target changed or unavailable")
     finally:
+        if row.operation.startswith("drive_"):
+            log.info("drive request=%s owner=%s session=%s state=%s", row.id, row.owner, row.session_id, row.state)
         row.payload = ""
         db.add(row)
         db.commit()

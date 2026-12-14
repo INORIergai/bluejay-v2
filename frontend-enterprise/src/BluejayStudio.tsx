@@ -75,6 +75,8 @@ export function SkillStudio(){
 }
 
 export function HrImport({refresh}:{refresh:()=>Promise<void>}){
+ const [only,setOnly]=useState(false);
+ const [legacy,setLegacy]=useState(false);
  const [text,setText]=useState('');
  const [preview,setPreview]=useState(false);
  const [status,setStatus]=useState('');
@@ -84,19 +86,22 @@ export function HrImport({refresh}:{refresh:()=>Promise<void>}){
    setBusy(true);
    try{
     const employees=text.trim().split(/\r?\n/).filter(Boolean).map(line=>{
-      const [username,display_name,subject='']=line.split(/[,\t]/).map(x=>x.trim());
-      return {username,display_name,subject};
+      const [username,display_name,third='',fourth='',...extra]=line.split(/[,\t]/).map(x=>x.trim());
+      if(extra.length || (legacy && fourth)) throw Error();
+      return {username,display_name,department:legacy?'':third,subject:only?'':legacy?third:fourth};
     });
-    const r=await request<{added:string[];skipped:string[]}>('/api/bluejay/hr',{method:'POST',body:JSON.stringify({employees,confirm:preview})});
-    setStatus((preview?'已新增 ':'预计新增 ')+r.added.length+' 人，跳过 '+r.skipped.length+' 人。'+r.added.join('、'));
+    const r=await request<{added:string[];updated:string[];skipped:string[]}>('/api/bluejay/hr',{method:'POST',body:JSON.stringify({employees,departments_only:only,confirm:preview})});
+    setStatus((preview?'已新增 ':'预计新增 ')+r.added.length+' 人，更新部门 '+r.updated.length+' 人，跳过 '+r.skipped.length+' 人。'+r.added.join('、'));
     if(preview){setText('');await refresh();}
     setPreview(!preview);
    }catch{setStatus('请检查格式、重复工号、SSO 绑定及管理员权限。');setPreview(false);}
    finally{setBusy(false);}
  }
  return <details className="mt-4 rounded-xl border bg-white p-4 text-sm"><summary className="cursor-pointer">HR 批量建号</summary>
- <p className="my-3">每行填工号、姓名、可选 OIDC subject。使用逗号或制表符分隔，无表头。新账号仅为普通员工，未绑定 SSO 的用户需另设密码。</p>
- <input type="file" accept=".csv,.tsv,.txt" onChange={async e=>{const f=e.target.files?.[0];if(f)change(await f.text());}}/>
+ <p className="my-3">每行依次填写工号、姓名、部门、可选 OIDC subject。已有工号仅更新非空部门，建号每批最多 500 人。使用逗号或制表符分隔，无表头。新账号仅为普通员工，未绑定 SSO 的用户需另设密码。</p>
+ <label className="block mb-2"><input type="checkbox" checked={only} disabled={busy} onChange={e=>{setOnly(e.target.checked);setLegacy(false);change(text);}}/> 仅回填已有账号部门（最多 15000 人，工号须唯一，不建号）</label>
+ <label className="block mb-2"><input type="checkbox" checked={legacy} disabled={busy||only} onChange={e=>{setLegacy(e.target.checked);change(text);}}/> 使用旧格式（第三列为 OIDC subject，不导入部门）</label>
+ <input type="file" disabled={busy} accept=".csv,.tsv,.txt" onChange={async e=>{const f=e.target.files?.[0];if(f)change(await f.text());}}/>
  <textarea className={field} disabled={busy} value={text} onChange={e=>change(e.target.value)}/>
- <button className={btn} disabled={!text.trim()||busy} onClick={submit}>{preview?'确认建号':'预览变更'}</button><p role="status">{status}</p></details>;
+ <button className={btn} disabled={!text.trim()||busy} onClick={submit}>{preview?'确认变更':'预览变更'}</button><p role="status">{status}</p></details>;
 }

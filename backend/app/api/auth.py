@@ -35,6 +35,7 @@ class LoginRequest(BaseModel):
 
 
 class UserCreateRequest(BaseModel):
+    department: Optional[str] = Field(default=None, max_length=100)
     tenant_id: str
     username: str
     password: str
@@ -43,6 +44,7 @@ class UserCreateRequest(BaseModel):
 
 
 class UserUpdateRequest(BaseModel):
+    department: Optional[str] = Field(default=None, max_length=100)
     tenant_id: str
     display_name: Optional[str] = None
     password: Optional[str] = None
@@ -57,6 +59,7 @@ class UserChannelIdentity(BaseModel):
 
 
 class UserRead(BaseModel):
+    department: Optional[str] = Field(default=None, max_length=100)
     id: str
     tenant_id: str
     username: str
@@ -344,6 +347,7 @@ def create_user(
     user = User(
         tenant_id=request.tenant_id,
         username=username,
+        department=(request.department or "").strip() or None,
         display_name=(request.display_name or username).strip()[:80],
         role=request.role,
         password_hash=hash_password(request.password),
@@ -535,6 +539,8 @@ def update_user(
     user = db.get(User, user_id)
     if not user or user.tenant_id != request.tenant_id:
         raise HTTPException(status_code=404, detail="Account not found")
+    if request.department is not None:
+        user.department = request.department.strip() or None
     if request.display_name is not None:
         display_name = request.display_name.strip()[:80]
         user.display_name = display_name or user.username
@@ -582,6 +588,7 @@ def _user_read(
     channel_identities: Optional[list[UserChannelIdentity]] = None,
 ) -> UserRead:
     return UserRead(
+        department=getattr(user, "department", None),
         id=user.id,
         tenant_id=user.tenant_id,
         username=user.username,

@@ -3,6 +3,8 @@ import { authHeader, request } from './api/client';
 import WorkBoard from './WorkBoard';
 import { APP_BASE } from './lib/app-path';
 
+import { notify } from '@/components/ui/app-toast';
+
 type Pending = {id:string; target:string; operation:string; content:string; previous:string; session:string};
 
 export default function BluejayPanel() {
@@ -18,14 +20,17 @@ export default function BluejayPanel() {
     let active=true;
     const load=()=>request<Pending[]>('/api/bluejay/exports').then(rows=>{
       if(active) setItems(rows);
-    }).catch(()=>{if(active)setError('暂时无法同步本人审批');});
+    }).catch(()=>{if(active)setError('暂时无法同步本人确认');});
+    const review = () => { setBoard(false); setOpen(true); void load(); };
+    window.addEventListener('bluejay-drive-review', review);
     void load();
     const timer=setInterval(load,5000);
-    return ()=>{active=false; clearInterval(timer);};
+    return ()=>{active=false; clearInterval(timer); window.removeEventListener("bluejay-drive-review", review);};
   },[]);
   async function decide(id:string,choice:string){
     try {
       await request('/api/bluejay/exports/'+id+'/'+choice,{method:'POST'});
+      if (choice === 'allow') notify.success('已完成本次文件操作');
       setItems(rows=>rows.filter(row=>row.id!==id));
       setError('');
     } catch {setError('请求已失效或文件发生变化，请重新发起。');}
@@ -82,7 +87,7 @@ export default function BluejayPanel() {
     {board&&<WorkBoard close={()=>setBoard(false)}/>}
     {open&&<section className="max-h-[68vh] w-[min(390px,90vw)] space-y-3 overflow-auto rounded-2xl border bg-white p-5 text-slate-800 shadow-xl">
       {items.map(item=><article key={item.id} className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3">
-        <strong>本人确认 · {item.operation==='delete'?'删除':item.previous==='absent'?'新建':'覆盖'}文件</strong>
+        <strong>本人确认 · {item.operation==='drive_mkdir'?'新建目录':item.operation==='delete'?'删除文件':item.operation.startsWith('drive_')||item.previous==='absent'?'新建文件':'覆盖文件'}</strong>
         <p className="break-all">{item.target}</p><small>来源会话 {item.session}</small>
         <pre className="max-h-44 overflow-auto whitespace-pre-wrap">{item.content}</pre>
         <button className="mr-4 text-red-700" onClick={()=>decide(item.id,'deny')}>拒绝</button>
@@ -100,6 +105,6 @@ export default function BluejayPanel() {
       {error&&<p role="alert" className="text-red-700">{error}</p>}
     </section>}
     <button className="rounded-full border bg-white px-4 py-2 text-blue-800 shadow" onClick={()=>{setOpen(false);setBoard(true);}}>协作工作台</button>
-    <button className="rounded-full border bg-white px-4 py-2 text-blue-800 shadow" onClick={()=>setOpen(!open)}>{open?'收起': '应用员工'} · 本人审批 {items.length}</button>
+    <button className="rounded-full border bg-white px-4 py-2 text-blue-800 shadow" onClick={()=>setOpen(!open)}>{open?'收起': '应用员工'} · 本人确认 {items.length}</button>
   </aside>;
 }

@@ -2187,18 +2187,7 @@ def list_chat_messages(
     ]
 
 
-@router.get("/sessions/{session_id}/artifacts/{task_frame_id}")
-def download_harness_artifact(
-    session_id: str,
-    task_frame_id: str,
-    preview: bool = False,
-    tenant_id: str = Query(...),
-    path: str = Query(..., min_length=1),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_session),
-) -> StreamingResponse:
-    """Download a file explicitly published by a Harness TaskFrame."""
-
+def open_published_artifact(db, tenant_id, current_user, session_id, task_frame_id, path):
     _ensure_request_tenant(tenant_id, current_user)
     _get_readable_chat_session(db, tenant_id, current_user, session_id)
     frame = db.exec(
@@ -2245,6 +2234,24 @@ def download_harness_artifact(
             opened.close()
         raise HTTPException(status_code=404, detail="Artifact not found") from None
 
+    return opened, artifact, digest
+
+
+@router.get("/sessions/{session_id}/artifacts/{task_frame_id}")
+def download_harness_artifact(
+    session_id: str,
+    task_frame_id: str,
+    preview: bool = False,
+    tenant_id: str = Query(...),
+    path: str = Query(..., min_length=1),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_session),
+) -> StreamingResponse:
+    """Download a file explicitly published by a Harness TaskFrame."""
+
+    opened, artifact, digest = open_published_artifact(
+        db, tenant_id, current_user, session_id, task_frame_id, path
+    )
     if preview:
         from pathlib import PurePosixPath
         from fastapi.responses import JSONResponse
