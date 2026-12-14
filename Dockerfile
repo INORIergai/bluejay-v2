@@ -1,22 +1,19 @@
 FROM node:22-bookworm-slim AS build
-RUN apt-get update && apt-get install -y --no-install-recommends python3 git ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends python3 git ca-certificates
 WORKDIR /app
 COPY . .
 RUN corepack enable && python3 prepare.py --without-backend
 
-FROM nginx:stable-alpine AS edge
-COPY --from=build /app/edge-dist /usr/share/nginx/html
-
-FROM python:3.11-slim-bookworm AS app
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 && rm -rf /var/lib/apt/lists/*
+FROM python:3.12-slim-bookworm AS app
 COPY --from=build /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 COPY --from=build /app /app
 RUN pip install --no-cache-dir ./backend && python packaging/distribution/install_dependencies.py
-RUN useradd --uid 10001 --create-home staffdeck && mkdir /data && chown staffdeck:staffdeck /data
-USER staffdeck
-ENV STAFFDECK_DISTRIBUTION_MANIFEST=/app/distribution/manifest.json STAFFDECK_INSTALL_ROOT=/app
-ENV ULTRARAG_DATA_DIR=/data ULTRARAG_HOST=0.0.0.0 ULTRARAG_PORT=5173 STAFFDECK_HEADLESS=true
+RUN useradd --uid 10001 --create-home bluejay && mkdir /data && chown bluejay:bluejay /data
+USER bluejay
+ENV PYTHONPATH=/app/backend/src ULTRARAG_DATA_DIR=/data BLUEJAY_BIND=0.0.0.0 BLUEJAY_CONTAINER=1
 VOLUME ["/data"]
-EXPOSE 5173
-CMD ["python", "launch.py"]
+EXPOSE 8787
+HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=3 CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/chat/',timeout=4).close()"]
+WORKDIR /app/backend
+CMD ["python", "bluejay_start.py"]

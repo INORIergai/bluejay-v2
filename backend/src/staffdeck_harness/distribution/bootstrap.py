@@ -6,6 +6,11 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 
+def valid_initial_password(password):
+    return bool(password and len(password) >= 12 and len(set(password)) >= 8
+                and password == password.strip())
+
+
 def distribution_root():
     if getattr(sys, 'frozen', False):
         return Path(sys._MEIPASS)
@@ -143,8 +148,8 @@ def initialize_defaults(db, manifest=None):
     db.add(M.PersonaConfig(tenant_id=tenant_id, system_prompt=(manifest.get('resources') or {}).get('persona_prompt', '')))
     if not external_auth:
         password = os.environ.get('STAFFDECK_INITIAL_ADMIN_PASSWORD')
-        if not password or len(password.strip()) < 14 or len(set(password)) < 8:
-            raise RuntimeError('Set a unique STAFFDECK_INITIAL_ADMIN_PASSWORD (14+ characters)')
+        if not valid_initial_password(password):
+            raise RuntimeError('Set BLUEJAY_INITIAL_ADMIN_PASSWORD (12+ characters, 8 distinct, no surrounding spaces)')
         db.add(M.User(id=admin_id, tenant_id=tenant_id, username='admin', display_name='Administrator',
                       role='admin', password_hash=hash_password(password)))
     from .defaults import default_resource_graph, default_staff

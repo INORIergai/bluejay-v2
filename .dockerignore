@@ -14,3 +14,7 @@ backend/logs
 **/*.log
 **/*.pem
 **/*.key
+**/.ruff_cache
+**/*.dpapi
+**/*.tar
+HANDOFF-Bluejay.md

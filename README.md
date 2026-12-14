@@ -4,7 +4,7 @@
 
 把需求交给数字员工，在同一个会话里查看执行过程、核对结果、下载交付物。
 
-[下载 Windows 预览版](https://github.com/INORIergai/bluejay-v2/releases/tag/bluejay-v2.0.0-rc1) · [试用说明](Bluejay-acceptance/RC1.md)
+[下载 Windows 预览版](https://github.com/INORIergai/bluejay-v2/releases/tag/bluejay-v2.0.0-rc1) · [试用说明](Bluejay-acceptance/RC1.md) · [Docker 安装与升级](INSTALL.md)
 
 ## 从一件小事开始
 

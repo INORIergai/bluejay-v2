@@ -1,5 +1,8 @@
 import json
+import secrets
+import string
 
+import pytest
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.db.models import (
@@ -14,7 +17,11 @@ from app.db.models import (
     User,
 )
 from app.security.auth import verify_password
-from staffdeck_harness.distribution.bootstrap import configure_environment, initialize_defaults
+from staffdeck_harness.distribution.bootstrap import (
+    configure_environment,
+    initialize_defaults,
+    valid_initial_password,
+)
 from staffdeck_harness.distribution.manifest import make_manifest
 from staffdeck_harness.distribution.schema import PackageRequest
 from staffdeck_harness.modules.config import RuntimeOverrides
@@ -28,7 +35,8 @@ def test_fresh_oss_admin_and_five_owned_employees_are_initialized_once(tmp_path,
     monkeypatch.setenv('STAFFDECK_DISTRIBUTION_MANIFEST', str(path))
     monkeypatch.setenv('ULTRARAG_DATA_DIR', str(tmp_path / 'data'))
     monkeypatch.setenv('ULTRARAG_DOTENV', str(tmp_path / 'missing.env'))
-    monkeypatch.delenv('STAFFDECK_INITIAL_ADMIN_PASSWORD', raising=False)
+    password = ''.join(secrets.SystemRandom().sample(string.ascii_letters + string.digits, 12))
+    monkeypatch.setenv('STAFFDECK_INITIAL_ADMIN_PASSWORD', password)
     monkeypatch.delenv('APP_SECRET', raising=False)
     monkeypatch.delenv('DATABASE_URL', raising=False)
     configure_environment()
@@ -39,8 +47,10 @@ def test_fresh_oss_admin_and_five_owned_employees_are_initialized_once(tmp_path,
     with Session(engine) as db:
         initialize_defaults(db, manifest)
         user = db.exec(select(User)).one()
-        assert user.username == 'admin' and verify_password('admin', user.password_hash)
-        employees = db.exec(select(AgentProfile)).all()
+        assert user.username == 'admin' and verify_password(password, user.password_hash)
+        workspace = db.get(AgentProfile, "bluejay-workspace")
+        assert workspace.metadata_json["owner_user_id"] == user.id
+        employees = db.exec(select(AgentProfile).where(AgentProfile.id != workspace.id)).all()
         assert {row.name for row in employees} == {'IT', '人事', '行政', '财务', '法务'}
         assert all(row.metadata_json['owner_user_id'] == user.id
                    and row.metadata_json['owner_username'] == 'admin' for row in employees)
@@ -58,8 +68,20 @@ def test_fresh_oss_admin_and_five_owned_employees_are_initialized_once(tmp_path,
         for model in (AgentResourceBinding, AgentSkillBranch, Skill, KnowledgeBase, Tool):
             assert all(row.tenant_id == 'local' for row in db.exec(select(model)).all())
         employees[0].name = '用户改名'
-        db.add(employees[0]); db.commit()
+        db.add(employees[0])
+        db.commit()
+        monkeypatch.delenv("STAFFDECK_INITIAL_ADMIN_PASSWORD", raising=False)
         initialize_defaults(db, manifest)
-        assert len(db.exec(select(AgentProfile)).all()) == 5
+        assert len(db.exec(select(AgentProfile)).all()) == 6
         assert db.get(AgentProfile, employees[0].id).name == '用户改名'
     engine.dispose()
+
+
+@pytest.mark.parametrize('value', [None, '', 'abcdefghijk', 'a' * 12, ' abcdefghijk', 'abcdefghijk '])
+def test_invalid_initial_password(value):
+    assert not valid_initial_password(value)
+
+
+def test_initial_password_minimum():
+    assert valid_initial_password('abcdefghijkl')
+    assert valid_initial_password('abcdefghijklm')

@@ -7,6 +7,7 @@ import uvicorn
 
 
 def setup_password():
+    from staffdeck_harness.distribution.bootstrap import valid_initial_password
     import tkinter as tk
     from tkinter import ttk
 
@@ -18,7 +19,7 @@ def setup_password():
     ttk.Label(
         panel, text="设置管理员 admin 的初始密码", font=("Microsoft YaHei UI", 13, "bold")
     ).pack(anchor="w")
-    ttk.Label(panel, text="至少 14 个字符，包含 8 种不同字符，首尾不能有空格。").pack(
+    ttk.Label(panel, text="至少 12 个字符，包含 8 种不同字符，首尾不能有空格。").pack(
         anchor="w", pady=(8, 12)
     )
     fields = []
@@ -34,7 +35,7 @@ def setup_password():
     def submit(event=None):
         nonlocal result
         password = fields[0].get()
-        if len(password) < 14 or len(set(password)) < 8 or password != password.strip():
+        if not valid_initial_password(password):
             error.configure(text="请按上方要求设置密码。")
             fields[0].focus_set()
         elif password != fields[1].get():
@@ -59,6 +60,14 @@ def setup_password():
 
 
 def main():
+    if os.getenv("BLUEJAY_CONTAINER") == "1":
+        root = Path(__file__).resolve().parent.parent
+        os.environ["STAFFDECK_DISTRIBUTION_MANIFEST"] = str(root / "distribution/manifest.json")
+        os.environ["STAFFDECK_INSTALL_ROOT"] = str(root)
+        os.environ["STAFFDECK_HEADLESS"] = "true"
+    password = os.environ.pop("BLUEJAY_INITIAL_ADMIN_PASSWORD", "")
+    if password:
+        os.environ["STAFFDECK_INITIAL_ADMIN_PASSWORD"] = password
     data = Path(os.environ.get("ULTRARAG_DATA_DIR") or Path.home() / ".bluejay-v2").resolve()
     data.mkdir(parents=True, exist_ok=True)
     os.environ["ULTRARAG_DATA_DIR"] = str(data)
@@ -91,7 +100,7 @@ def main():
         installed = inspect(engine).has_table("users") and db.exec(select(User).limit(1)).first()
     if not installed and not os.getenv("STAFFDECK_INITIAL_ADMIN_PASSWORD"):
         if os.getenv("STAFFDECK_HEADLESS") == "true":
-            raise SystemExit("Set STAFFDECK_INITIAL_ADMIN_PASSWORD for first startup")
+            raise SystemExit("Set BLUEJAY_INITIAL_ADMIN_PASSWORD (12+ characters) for first startup")
         print("请在 Bluejay 弹窗中设置 admin 密码，输入时会显示星号。", flush=True)
         os.environ["STAFFDECK_INITIAL_ADMIN_PASSWORD"] = setup_password()
     from single_port_app import app

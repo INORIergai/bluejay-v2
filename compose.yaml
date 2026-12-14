@@ -1,14 +1,19 @@
+name: bluejay
 services:
-  staffdeck:
+  bluejay:
+    image: ${BLUEJAY_IMAGE:-bluejay-v2:source}
+    pull_policy: never
     build:
       context: .
       target: app
+    environment:
+      BLUEJAY_INITIAL_ADMIN_PASSWORD:
     ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:5173:5173"
+      - "127.0.0.1:${BLUEJAY_HOST_PORT:-8787}:8787"
     volumes:
-      - staffdeck-data:/data
-    restart: unless-stopped
+      - bluejay-data:/data
+    restart: "on-failure:3"
     security_opt:
       - no-new-privileges:true
 volumes:
-  staffdeck-data:
+  bluejay-data:
