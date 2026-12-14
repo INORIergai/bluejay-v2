@@ -98,8 +98,10 @@ export default function MessageList({
           const summary = trace && visibleTrace.length > 0 ? traceSummary(trace, visibleTrace) : null;
           const details = traceDetails(visibleTrace);
           const traceActive = isCurrentStreamingTrace(traceTurnId, item);
-          const summaryForRender = summary && traceActive && !trace?.completedAt
-            ? { ...summary, state: 'running' as const }
+          const executing = traceLines.some(line => line.state === 'running'
+            && ['tool', 'code', 'skill', 'knowledge'].includes(line.kind));
+          const summaryForRender = traceActive && !trace?.completedAt && item.role === 'assistant'
+            ? { text: executing ? '正在执行' : '正在思考', executing, state: 'running' as const }
             : summary;
           const traceOnlyMessage = Boolean(
             item.role === 'assistant' && !normalizeMessageText(item.content) && details.length > 0,

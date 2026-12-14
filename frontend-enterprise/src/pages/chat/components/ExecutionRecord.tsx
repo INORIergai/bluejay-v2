@@ -57,7 +57,7 @@ function CotTraceIcon({ name }: { name: CotTraceIconName }) {
 
 type ExecutionRecordProps = {
   traceTurnId: string;
-  summary: { text: string; state: TraceLine['state'] };
+  summary: { executing?: boolean; text: string; state: TraceLine['state'] };
   details: TraceLine[];
   expanded: boolean;
   onToggle: (turnId: string, isExpanded: boolean) => void;
@@ -84,7 +84,7 @@ export default function ExecutionRecord({
         onClick={() => onToggle(traceTurnId, expanded)}
       >
         {summary.state === 'running' ? (
-          <BluejayMotion executing={details.some(line => line.state === 'running'
+          <BluejayMotion size={32} executing={summary.executing ?? details.some(line => line.state === 'running'
             && ['tool', 'code', 'skill', 'knowledge'].includes(line.kind))} />
         ) : <CotTraceIcon name={traceSummaryIconName(summary)} />}
         <span className={cn(summary.state === 'running' && 'font-medium text-[#526481]')}>{t(summary.text)}</span>

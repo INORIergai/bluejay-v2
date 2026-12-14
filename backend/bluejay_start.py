@@ -90,11 +90,17 @@ def main():
     with Session(engine) as db:
         installed = inspect(engine).has_table("users") and db.exec(select(User).limit(1)).first()
     if not installed and not os.getenv("STAFFDECK_INITIAL_ADMIN_PASSWORD"):
+        if os.getenv("STAFFDECK_HEADLESS") == "true":
+            raise SystemExit("Set STAFFDECK_INITIAL_ADMIN_PASSWORD for first startup")
         print("请在 Bluejay 弹窗中设置 admin 密码，输入时会显示星号。", flush=True)
         os.environ["STAFFDECK_INITIAL_ADMIN_PASSWORD"] = setup_password()
     from single_port_app import app
 
-    uvicorn.run(app, host="127.0.0.1", port=int(os.getenv("BLUEJAY_PORT", "8787")))
+    uvicorn.run(
+        app,
+        host=os.getenv("BLUEJAY_BIND", "127.0.0.1"),
+        port=int(os.getenv("BLUEJAY_PORT", "8787")),
+    )
 
 
 if __name__ == "__main__":
