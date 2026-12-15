@@ -34,7 +34,7 @@ export default function BluejaySettings({models}:{models:ModelConfigRead[]}) {
     } catch {setMessage('无法更新，请检查模型状态和管理权限');}
   }
   return <details className="mt-5 rounded-xl border bg-white p-4 text-sm">
-    <summary className="cursor-pointer font-medium">员工模型覆盖与 Dify 应用</summary>
+    <summary className="cursor-pointer font-medium">员工模型覆盖</summary>
     <div className="mt-4 flex flex-wrap items-center gap-3">
       <select aria-label="员工" value={agent} onChange={e=>{setAgent(e.target.value);setMessage('');}}>
         <option value="">选择员工</option>
@@ -62,21 +62,6 @@ export default function BluejaySettings({models}:{models:ModelConfigRead[]}) {
       </select></label>
       <input type="number" required min={1} max={100000000} name="tokens" aria-label="窗口总 Token" placeholder="窗口总 Token"/>
       <button className="text-blue-700">保存窗口上限</button>
-    </form>
-    <form className="mt-4 flex flex-wrap gap-3" onSubmit={async e=>{
-      e.preventDefault();
-      const form=e.currentTarget;
-      try {
-        await request('/api/bluejay/dify',{method:'PUT',body:JSON.stringify(Object.fromEntries(new FormData(form)))});
-        form.reset();setMessage('Dify 应用已保存，请在工作区发送测试任务。');
-      } catch {setMessage('配置失败，请使用 HTTPS 服务 API 地址并检查管理员权限。');}
-    }}>
-      <select name="mode" aria-label="Dify 类型" className="rounded border p-2">
-        {['Chatflow','Chatbot','Agent','Workflow','Completion'].map(mode=><option key={mode}>{mode}</option>)}
-      </select>
-      <input required className="rounded border p-2" type="url" name="endpoint" placeholder="Dify 服务地址（含 /v1）"/>
-      <input required className="rounded border p-2" autoComplete="new-password" type="password" name="api_key" placeholder="应用 API Key"/>
-      <button className="text-blue-700">保存 Dify 应用</button>
     </form>
     <p role="status" className="mt-2">{message}</p>
   </details>;

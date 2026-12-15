@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { authHeader, request } from './api/client';
+import ManagedApps from './ManagedApps';
 import WorkBoard from './WorkBoard';
 import { APP_BASE } from './lib/app-path';
 
@@ -8,6 +9,12 @@ import { notify } from '@/components/ui/app-toast';
 type Pending = {id:string; target:string; operation:string; content:string; previous:string; session:string};
 
 export default function BluejayPanel() {
+  const [mention,mentionApp]=useState<{name:string;text:string}>();
+  useEffect(()=>{
+    function openApp(e:Event){mentionApp((e as CustomEvent).detail);setBoard(false);setOpen(true)}
+    window.addEventListener('bluejay-mention',openApp);
+    return ()=>window.removeEventListener('bluejay-mention',openApp);
+  },[]);
   const [items,setItems]=useState<Pending[]>([]);
   const [board,setBoard]=useState(false);
   const [open,setOpen]=useState(false);
@@ -93,7 +100,8 @@ export default function BluejayPanel() {
         <button className="mr-4 text-red-700" onClick={()=>decide(item.id,'deny')}>拒绝</button>
         <button onClick={()=>decide(item.id,'allow')}>仅允许本次</button>
       </article>)}
-      <h3 className="font-semibold">Dify 应用员工</h3>
+      <ManagedApps mention={mention}/>
+      <details><summary>RC5 兼容应用</summary>
       {conversation&&<button disabled={busy} className="text-blue-700" onClick={()=>{setConversation('');setAnswer('');setDownloads([]);}}>结束当前会话并新建</button>}
       <textarea className="w-full rounded-lg border p-2" aria-label="任务" placeholder="交给应用员工的任务" value={query} onChange={e=>setQuery(e.target.value)}/>
       <label>表单参数 JSON<input className="w-full rounded-lg border p-2" value={inputs} onChange={e=>setInputs(e.target.value)}/></label>
@@ -102,6 +110,7 @@ export default function BluejayPanel() {
       {downloads.map((ticket,i)=><button key={ticket} className="block text-blue-700" onClick={()=>download(ticket)}>下载结果文件 {i+1}</button>)}
       <button disabled={busy||!query.trim()} className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50" onClick={send}>{busy?'执行中…':'发送'}</button>
       <p role="status" className="whitespace-pre-wrap">{answer}</p>
+      </details>
       {error&&<p role="alert" className="text-red-700">{error}</p>}
     </section>}
     <button className="rounded-full border bg-white px-4 py-2 text-blue-800 shadow" onClick={()=>{setOpen(false);setBoard(true);}}>协作工作台</button>

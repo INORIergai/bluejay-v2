@@ -51,7 +51,8 @@ export default function AnswerActions({session,id,text,personal}:{
     nonce.current=Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,'0')).join('');setTarget('');setNote('');setExcerpt(text);
     try{
       const rows=await request<Employee[]>('/api/chat/agents?tenant_id='+TENANT_ID);
-      setAgents(rows);
+      const managed=await request<{apps:{id:string;name:string;policy:{employee:boolean}}[]}>('/api/bluejay/catalog').catch(()=>({apps:[]}));
+      setAgents([...rows,...managed.apps.filter(a=>a.policy.employee).map(a=>({id:'catalog:'+a.id,name:'@'+a.name}))]);
     }catch{setNote('无法读取可用员工');}
   }
   async function dispatch(){
@@ -77,7 +78,7 @@ export default function AnswerActions({session,id,text,personal}:{
       <div className="mb-4 flex items-center justify-between"><strong className="text-lg">{result?'处理结果':'转交这条回答'}</strong>
         <button aria-label="关闭转交" onClick={()=>dialog.current?.close()}><X size={18}/></button></div>
       {result?<><p className="max-h-[52vh] overflow-auto whitespace-pre-wrap">{result.reply}</p>
-        <div className="mt-4 flex gap-4 text-blue-700">{target!=='dify'&&<a href={url(result.session_id)}>打开独立会话</a>}
+        <div className="mt-4 flex gap-4 text-blue-700">{!target.startsWith('catalog:')&&target!=='dify'&&<a href={url(result.session_id)}>打开独立会话</a>}
         <button onClick={()=>{setResult(undefined);setTarget('');nonce.current=Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,'0')).join('');setInstructions('');}}>再次转交</button></div></>
         :<fieldset disabled={pending} className="grid gap-4">
           <label>接收方<select className="mt-1 w-full rounded-lg border p-2" value={target} onChange={e=>setTarget(e.target.value)}>

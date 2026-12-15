@@ -574,7 +574,7 @@ def _validate_stdio_launch(command: list[str], cwd: str | None) -> None:
 def _mcp_http_client(config: dict[str, Any], timeout: float | httpx.Timeout) -> httpx.Client:
     admit = config.get("_oauth_admit")
     if admit is None:
-        return httpx.Client(timeout=timeout)
+        return httpx.Client(timeout=timeout, trust_env=not config.get("_managed", False))
     from app.tools.mcp_oauth_http import oauth_http_client
 
     return oauth_http_client(timeout=timeout, resource=config["url"], admit=admit)
@@ -717,7 +717,11 @@ class _SseSession(_MCPSession):
         deadline = time.monotonic() + max(self.timeout_seconds, 0.1)
         for event, data in self._events:
             if event == "endpoint":
-                return _resolve_endpoint(base_url, data.strip())
+                from urllib.parse import urlsplit
+                endpoint = _resolve_endpoint(base_url, data.strip())
+                if urlsplit(endpoint)[:2] != urlsplit(base_url)[:2]:
+                    raise MCPClientError("SSE 消息端点必须与服务同源")
+                return endpoint
             if time.monotonic() > deadline:
                 break
         raise MCPClientError("SSE MCP 未返回 endpoint 事件。")

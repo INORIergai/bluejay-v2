@@ -59,8 +59,8 @@ def _invalid_arguments(name: str, error: Any) -> ModuleResult:
 PROXY_TOOLS: dict[str, dict[str, Any]] = {
     "bluejay_dify": {
         "operation": "bluejay.dify/v1",
-        "description": "委派给公司 Dify 应用员工。只提交用户允许交给该应用的任务。",
-        "parameters": {"type":"object","properties":{"query":{"type":"string"},"inputs":{"type":"object"}},"required":["query"],"additionalProperties":False},
+        "description": "先省略 app_id 查询授权的受管技能及入参。明确匹配时传 app_id 与 inputs，歧义时询问。只提交用户授权的任务。",
+        "parameters": {"type":"object","properties":{"app_id":{"type":"string"},"query":{"type":"string"},"inputs":{"type":"object"}},"required":["query"],"additionalProperties":False},
     },
     "bluejay_drive_write": {
         "operation": "bluejay.drive_write/v1",
@@ -339,7 +339,15 @@ class CapabilityHost:
                     with bluejay.Session(bluejay.engine) as db:
                         data = bluejay.propose(db, ctx, **arguments)
                 else:
-                    data = {"answer": "".join(bluejay.dify(ctx.tenant_id, ctx.user_id, bluejay.DifyInput(**arguments)))}
+                    from app.bluejay_catalog import dispatch
+                    with bluejay.Session(bluejay.engine) as db:
+                        user = db.get(bluejay.User, ctx.user_id)
+                        if not user or user.tenant_id != ctx.tenant_id:
+                            return ModuleResult.fail("DENIED", "需要本人身份"), None
+                        try:
+                            data = dispatch(db, user, ctx.agent_id, arguments)
+                        except bluejay.HTTPException as exc:
+                            return ModuleResult.fail("DENIED", str(exc.detail)), None
                 self._emit("bluejay_tool", {"operation": op, "session_id": ctx.session_id})
                 return ModuleResult.ok(data), None
             except (ValueError, OSError, bluejay.httpx.HTTPError):

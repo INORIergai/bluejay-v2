@@ -235,8 +235,15 @@ def dispatch(
     source, rows = history(db, user, body.source, body.message)
     if source.team_id:
         raise HTTPException(403, "仅支持个人会话")
-    app = body.target == "dify"
-    if app:
+    managed = body.target.startswith("catalog:")
+    app = body.target == "dify" or managed
+    if managed:
+        from app.bluejay_catalog import asset, invoke, Invocation
+        application = asset(db, user, body.target.split(":", 1)[1])
+        if not application.policy["employee"] or not application.employee:
+            raise HTTPException(403, "此应用未启用员工形态")
+        target = application.employee
+    elif app:
         binding = db.get(DifyBinding, tenant)
         if not binding:
             raise HTTPException(409, "请先配置 Dify")
@@ -293,7 +300,13 @@ def dispatch(
             db.add(task)
             db.commit()
             if app:
-                text = "".join(dify(tenant, owner, DifyInput(query=prompt)))
+                if managed:
+                    outcome = invoke(application.id, Invocation(inputs={"query":prompt}, confirmed=True), user, db)
+                    if outcome["status"] != "success":
+                        raise ValueError("应用转交未完成")
+                    text = outcome["answer"]
+                else:
+                    text = "".join(dify(tenant, owner, DifyInput(query=prompt)))
                 db.add(Message(tenant_id=tenant, session_id=child.id, role="user", content=prompt))
                 db.add(
                     Message(tenant_id=tenant, session_id=child.id, role="assistant", content=text)

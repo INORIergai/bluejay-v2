@@ -3345,6 +3345,15 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
       return;
     }
     if (!input.trim() && readyComposerAttachments.length === 0) return;
+    const mention = input.trim().match(/^@Dify[:：]([^\n]+?)(?:\n|$)([\s\S]*)/i);
+    if (mention && resolvedInteractionMode === 'normal') {
+      if (readyComposerAttachments.length || uploadingComposerAttachment) {
+        notify.warning('请在应用表单中重新选择附件，聊天附件不会自动转发。');
+        return;
+      }
+      window.dispatchEvent(new CustomEvent('bluejay-mention', { detail: { name: mention[1].trim(), text: mention[2].trim() } }));
+      return;
+    }
     if (uploadingComposerAttachment) {
       notify.warning('文件还在解析中，请稍后发送');
       return;

@@ -34,6 +34,7 @@ function jsonResponse(body: unknown): Response {
 function buildChat(session: Partial<ChatSession>): UseChatSession {
   return {
     auth: null,
+    displayedMessages: [],
     currentSession: {
       id: 'session-1',
       tenant_id: 'tenant_demo',

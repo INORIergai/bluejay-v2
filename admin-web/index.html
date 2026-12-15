@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Bluejay · 应用治理</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f4f7fa;
+        color: #142d40;
+        font:
+          15px/1.65 'Microsoft Yahei',
+          sans-serif;
+      }
+      main {
+        max-width: 1160px;
+        margin: auto;
+        padding: 28px;
+      }
+      header,
+      form,
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header {
+        justify-content: space-between;
+      }
+      h1 {
+        font-size: 24px;
+      }
+      section {
+        background: white;
+        border: 1px solid #dce4eb;
+        border-radius: 16px;
+        padding: 22px;
+        margin: 16px 0;
+      }
+      h2 {
+        font-size: 18px;
+        margin: 0 0 12px;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        border: 1px solid #cad4df;
+        padding: 8px 12px;
+        border-radius: 8px;
+        max-width: 100%;
+      }
+      button {
+        background: #115994;
+        color: white;
+        border: 0;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #0b4577;
+      }
+      button:disabled {
+        opacity: 0.55;
+      }
+      small,
+      summary {
+        color: #486379;
+      }
+      article {
+        border-top: 1px solid #e5ebf0;
+        padding: 14px 0;
+      }
+      label {
+        white-space: nowrap;
+      }
+      output {
+        color: #985300;
+        display: block;
+        position: sticky;
+        top: 0;
+        background: #fff6df;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      input[type='file'] {
+        width: 235px;
+      }
+      details {
+        padding: 10px 0;
+      }
+      summary {
+        cursor: pointer;
+      }
+      form {
+        margin-top: 12px;
+      }
+      b {
+        margin-right: 8px;
+      }
+    </style>
+    <script defer src="catalog.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Bluejay　应用治理</h1>
+        <span>RC6 · 企业内网</span>
+      </header>
+      <output id="status" role="status"></output>
+      <section id="access">
+        <h2>管理员登录</h2>
+        <form id="login">
+          <input name="tenant_id" placeholder="租户" required /><input
+            name="username"
+            placeholder="工号"
+            required
+          /><input name="password" type="password" placeholder="密码" required /><button>
+            登录
+          </button>
+        </form>
+      </section>
+      <div hidden id="console">
+        <header>
+          <strong>应用与工具</strong>
+          <div><button id="refresh">刷新</button> <button id="exit">退出</button></div>
+        </header>
+        <section>
+          <h2>Web 交付目录</h2>
+          <small>共享盘只允许在已配置的本人工号目录中新建文档，使用本人文件授权。此设置不影响桌面目录。</small>
+          <form id="mount"><select id="mounts" name="name"></select><button>保存交付位置</button></form>
+        </section>
+        <section>
+          <h2>开发者权限</h2>
+          <small>个人设置优先于部门授权。清除个人设置后继承部门权限。</small>
+          <form id="grant">
+            <select name="kind">
+              <option value="dept">部门</option>
+              <option value="user">个人工号</option></select
+            ><input name="subject" required placeholder="部门编码或工号" /><select name="mode">
+              <option value="true">允许</option>
+              <option value="false">排除</option>
+              <option value="null">清除设置</option></select
+            ><button>保存</button>
+          </form>
+          <div id="grants"></div>
+        </section>
+        <section>
+          <h2>内网服务与健康检查</h2>
+          <small
+            >选择运维预设、输入已登记的地址，或导入仅包含 space、url、transport 的 JSON。</small
+          >
+          <form id="discover">
+            <select name="space" id="presets"></select
+            ><input name="url" type="url" placeholder="内网 HTTPS 地址" /><select name="transport">
+              <option>streamable_http</option>
+              <option>sse</option></select
+            ><input name="file" type="file" accept=".json" /><button>探活并发现工具</button>
+          </form>
+          <div id="tools"></div>
+        </section>
+        <section>
+          <h2>发布公共应用</h2>
+          <form id="create">
+            <select id="spaces" name="space" required></select
+            ><input name="file" type="file" accept=".yaml,.yml" /><span>或</span
+            ><input name="tool" placeholder="已发现的工具名" /><input
+              name="audience"
+              required
+              placeholder="dept:QA,user:工号"
+            /><button>导入并校验</button>
+          </form>
+          <small>默认启用独立员工及运行前确认。导入后可调整使用范围、员工形态和技能挂载。</small>
+        </section>
+        <section>
+          <h2>应用与维护</h2>
+          <div id="apps"></div>
+        </section>
+        <section>
+          <h2>调用统计</h2>
+          <small>最近 1000 次运行，按应用与执行时部门汇总。成功率分母包含所有状态。</small>
+          <div id="stats"></div>
+        </section>
+        <section>
+          <details>
+            <summary>最近 50 条审计记录</summary>
+            <div id="audit"></div>
+          </details>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

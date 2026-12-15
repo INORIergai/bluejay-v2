@@ -16,6 +16,7 @@ export type Action = 'status' | 'history' | 'check' | 'review' | 'redo' | 'merge
 export interface RuntimeAdapter {
   captureScreen(): Promise<string | undefined>;
   openNote(text: string): Promise<string | undefined>;
+  selectBackup?(id: string): Promise<string | undefined>;
   selectFolder(): Promise<Folder | undefined>;
   clearFolder(id: string): Promise<void>;
   attachFile(id: string): Promise<{ name: string; bytes: Uint8Array<ArrayBuffer> } | undefined>;
@@ -24,7 +25,7 @@ export interface RuntimeAdapter {
   runFolder(
     id: string,
     request: { prompt: string; agent: string; model?: string },
-  ): Promise<{ sid: string; file: string; reply: string }>;
+  ): Promise<{ sid: string; file: string; reason?: string; reply: string }>;
   readSession(): string | null;
   saveSession(value: string | null): boolean;
   list(): Promise<DesktopTask[]>;
@@ -38,7 +39,7 @@ declare global {
   }
 }
 export const desktop = typeof window === 'undefined' ? undefined : window.agentAPI;
-export type Folder = { id: string; root: string };
+export type Folder = { id: string; root: string; mode?: 'readonly'|'output'|'direct'; backup?: string };
 export type Snapshot = Pick<
   DesktopTask,
   'id' | 'title' | 'state' | 'target' | 'tip' | 'patch' | 'clean'

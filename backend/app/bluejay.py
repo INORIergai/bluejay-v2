@@ -68,7 +68,7 @@ class ExportRequest(SQLModel, table=True):
     state: str = "pending"
 
 
-def export_path(tenant, owner, name):
+def export_path(tenant, owner, name, db=None):
     base = os.environ.get("BLUEJAY_EXPORT_ROOT")
     if (
         not base
@@ -78,6 +78,11 @@ def export_path(tenant, owner, name):
         raise ValueError("Select a plain document in the configured export directory")
     if re.fullmatch(r"(?i)(con|aux|prn|nul|com\d|lpt\d) *\..*", name):
         raise ValueError("Reserved name")
+    if db is not None:
+        from app.bluejay_catalog import delivery_path
+        managed = delivery_path(db,tenant,owner,name)
+        if managed is not None:
+            return managed
     from app.core.harness_session_cleanup import harness_path_segment
 
     root = Path(base)
@@ -108,7 +113,14 @@ def fingerprint(path):
 def propose(db, ctx, operation, name, content=""):
     if export_mode(db, ctx.tenant_id, ctx.user_id) != "confirm":
         raise ValueError("当前文件授权仅限沙箱")
-    path = export_path(ctx.tenant_id, ctx.user_id, name)
+    from app.bluejay_catalog import DeliveryMount, deny
+    mount = db.get(DeliveryMount, ctx.tenant_id)
+    if mount and mount.name and operation != "write":
+        user = db.get(User, ctx.user_id)
+        if user and user.tenant_id == ctx.tenant_id:
+            deny(db, user, "delivery", "共享交付仅允许新建文档")
+        raise ValueError("Invalid identity")
+    path = export_path(ctx.tenant_id, ctx.user_id, name, db)
     if (
         operation not in ("write", "delete")
         or len(content) > 65536
@@ -268,11 +280,16 @@ def decide(
             write_target(row.tenant, row.owner, row.target, data)
             row.state = "done"
         elif state == "executing":
-            path = export_path(row.tenant, row.owner, Path(row.target).name)
+            path = export_path(row.tenant, row.owner, Path(row.target).name, db)
             if str(path) != row.target or fingerprint(path) != row.previous:
                 raise ValueError("Target changed")
             if row.operation == "delete":
+                if row.previous == "absent":
+                    raise ValueError("Invalid target")
                 path.unlink()
+            elif row.previous == "absent":
+                with path.open("x", encoding="utf8") as out:
+                    out.write(decrypt_secret(row.payload))
             else:
                 tmp = path.with_name(uuid4().hex + ".tmp")
                 with tmp.open("x", encoding="utf8") as out:

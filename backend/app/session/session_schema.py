@@ -213,6 +213,7 @@ class SessionPublic(BaseModel):
 
 
 class ChatTurnRequest(BaseModel):
+    local_folder_assistant: bool = False
     _control_subject: Any = PrivateAttr(default=None)
     _trusted_execution: Any = PrivateAttr(default=None)
     _runtime_namespace: str = PrivateAttr(default="oss-local")

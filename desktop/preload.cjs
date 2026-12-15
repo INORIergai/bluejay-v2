@@ -12,6 +12,7 @@ if (process.isMainFrame && location.origin === origin && !location.pathname.star
       openNote: (text) => ipcRenderer.invoke('note-create', text),
       list: () => ipcRenderer.invoke('tasks-list'),
       restore: (snapshot) => ipcRenderer.invoke('tasks-restore', snapshot),
+      selectBackup: (id) => ipcRenderer.invoke('folder-backup', id),
       selectFolder: () => ipcRenderer.invoke('folder-select'),
       clearFolder: (id) => ipcRenderer.invoke('folder-clear', id),
       attachFile: (id) => ipcRenderer.invoke('folder-attach', id),

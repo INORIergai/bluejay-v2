@@ -150,6 +150,8 @@ app.include_router(desktop_router)
 app.include_router(oidc_router)
 app.include_router(governance_router)
 app.include_router(work_router)
+from app.bluejay_catalog import router as catalog_router
+app.include_router(catalog_router)
 app.include_router(bluejay_router)
 app.include_router(app_updates.router)
 from staffdeck_harness.product_features import FRAMEWORK_MANAGEMENT_INCLUDED

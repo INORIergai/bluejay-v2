@@ -62,7 +62,7 @@ describe('LoginPage', () => {
     renderLogin();
 
     expect(screen.getByText('我们来做什么？')).toBeTruthy();
-    expect(screen.getByAltText('Bluejay 产品预览')).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Bluejay 产品预览' })).toBeTruthy();
     expect(screen.queryByLabelText('账号')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: '登录' }));

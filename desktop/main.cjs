@@ -218,7 +218,7 @@ async function start() {
         const response = await fetch(server + '/api/chat/turn', {
           method: 'POST',
           redirect: 'error',
-          signal: AbortSignal.any([signal, AbortSignal.timeout(180000)]),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(600000)]),
           headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...body, tenant_id: user.tenant_id }),
         });
@@ -262,7 +262,8 @@ async function start() {
     }
   });
   bind('note-create', async (owner, text) => {
-    if (typeof text !== 'string' || !text.trim() || text.length > 100000) throw Error('请输入有效文本');
+    if (typeof text !== 'string' || !text.trim() || text.length > 100000)
+      throw Error('请输入有效文本');
     const folder = (
       await dialog.showOpenDialog(win, {
         title: '选择新建文本的目录，保存后用记事本打开',
@@ -299,7 +300,38 @@ async function start() {
       title: '选择此对话的本机工作目录',
       properties: ['openDirectory'],
     });
-    if (chosen.filePaths[0]) return workspace.grant(owner, chosen.filePaths[0]);
+    const folder = chosen.filePaths[0];
+    if (!folder) return;
+    const { response } = await dialog.showMessageBox(win, {
+      message: '此会话允许在哪个位置新建文本？',
+      detail: folder + '\n仅新建，不覆盖。仅在本次授权有效期间使用。',
+      buttons: ['只读', '仅 _agent_output', '工作目录优先', '取消'],
+      defaultId: 1,
+      cancelId: 3,
+    });
+    if (response === 3) return;
+    return workspace.grant(owner, folder, ['readonly', 'output', 'direct'][response]);
+  });
+  bind('folder-backup', async (owner, id) => {
+    workspace.root(owner, id);
+    const grant = workspace.roots.get(id);
+    if (grant.mode === 'readonly') throw Error('当前目录只读');
+    const { filePaths } = await dialog.showOpenDialog(win, {
+      title: '选择主目录不可写时允许自动保存的本机备用目录',
+      properties: ['openDirectory'],
+    });
+    if (!filePaths[0]) return;
+    workspace.root(owner, id);
+    if (
+      /^\\\\/.test(filePaths[0]) ||
+      path.parse(filePaths[0]).root.toLowerCase() !==
+        path.parse(app.getPath('home')).root.toLowerCase()
+    )
+      throw Error('请选择本机用户主目录所在磁盘');
+    if (grant.backup) workspace.revoke(owner, grant.backup);
+    const backup = workspace.grant(owner, filePaths[0], 'backup');
+    grant.backup = backup.id;
+    return backup.root;
   });
   bind('folder-clear', (owner, id) => workspace.revoke(owner, id));
   bind('folder-run', (owner, id, request, turn) => workspace.run(owner, id, request, ui, turn));
@@ -317,13 +349,14 @@ async function start() {
     return { name: path.basename(file), bytes: new Uint8Array(bytes) };
   });
   bind('folder-save', async (owner, id, text) => {
-    if (!(await ui.ask('另存回复为新文本文件？', workspace.root(owner, id) + '\\_agent_output')))
-      return;
-    const file = output(workspace.root(owner, id), text);
-    tasks.audit(owner, id, '另存回复', file);
-    return file;
+    const grant = workspace.roots.get(id);
+    if (grant?.owner !== owner || grant.mode === 'readonly') throw Error('未授权写入');
+    if (!(await ui.ask('按当前授权另存回复为新文本文件？', grant.root))) return;
+    const { file, reason } = workspace.save(owner, id, text);
+    return reason ? file + '（降级保存：' + reason + '）' : file;
   });
   bind('folder-task', async (owner, id, title) => {
+    if (workspace.roots.get(id)?.mode === 'readonly') throw Error('当前目录只读');
     if (await ui.ask('在工作目录中创建 Git 工作树？', workspace.root(owner, id)))
       return tasks.create(owner, workspace.root(owner, id), title);
   });

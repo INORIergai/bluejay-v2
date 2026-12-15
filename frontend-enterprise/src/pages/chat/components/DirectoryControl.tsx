@@ -56,7 +56,10 @@ export default function DirectoryControl({ chat }: { chat: UseChatSession }) {
         if (folder) await desktop.clearFolder(folder.id);
         setFolder(key, next);
       } else if (folder) {
-        if (action === '移除') {
+        if (action === '备用') {
+          const backup = await desktop.selectBackup?.(folder.id);
+          if (backup && currentFolder(key) === folder) setFolder(key, { ...folder, backup });
+        } else if (action === '移除') {
           await desktop.clearFolder(folder.id);
           setFolder(key);
         } else if (action === '上传') {
@@ -74,7 +77,11 @@ export default function DirectoryControl({ chat }: { chat: UseChatSession }) {
             model: chat.selectedModelConfig?.id,
             prompt: title,
           });
-          notify.success('任务已完成，保存到 ' + result.file);
+          notify.success(
+            result.file
+              ? (result.reason ? '降级保存（' + result.reason + '）：' : '已保存到 ') + result.file
+              : '只读任务完成，未写入文件',
+          );
           if (active.current && currentFolder(key) === folder) {
             setFolder(key);
             setFolder(result.sid, folder);
@@ -122,17 +129,31 @@ export default function DirectoryControl({ chat }: { chat: UseChatSession }) {
         <DropdownMenuContent align="start" side="top" className="w-72 rounded-2xl p-2">
           <div className="break-all px-2 py-2 text-xs text-slate-500">
             本机 · {folder.root}
-            <p className="mt-1">普通发送不读取目录。目录助手单独运行，结果存入 _agent_output。</p>
+            <p className="mt-1">
+              普通发送不读取目录。
+              {folder.mode === 'readonly'
+                ? '只读'
+                : folder.mode === 'direct'
+                  ? '工作目录优先，失败后尝试 _agent_output'
+                  : '仅写入 _agent_output'}
+            </p>
+            <p>{folder.backup && '备用：' + folder.backup}</p>
           </div>
           <DropdownMenuItem onSelect={() => perform('上传')}>
             <FilePlus2 />
             从目录上传附件
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={!latest} onSelect={() => perform('保存')}>
+          {desktop?.selectBackup && folder.mode !== 'readonly' && (
+            <DropdownMenuItem onSelect={() => perform('备用')}>设置本机备用目录</DropdownMenuItem>
+          )}
+          <DropdownMenuItem
+            disabled={!latest || folder.mode === 'readonly'}
+            onSelect={() => perform('保存')}
+          >
             <Save />
             保存最近回复
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => perform('创建')}>
+          <DropdownMenuItem disabled={folder.mode === 'readonly'} onSelect={() => perform('创建')}>
             <GitBranch />
             新建 Git 工作树
           </DropdownMenuItem>

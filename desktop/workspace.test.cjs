@@ -102,3 +102,48 @@ test('refusal, unknown tools, loop bound and logout stop the task', async (t) =>
   );
   assert.ok(!fs.existsSync(path.join(folder, '_agent_output')));
 });
+test('explicit writes, read-only, collisions, backup and protocol', async (t) => {
+  const { w, folder } = setup(t);
+  const { id } = w.grant('a', folder, 'direct');
+  const run = () =>
+    w.run('a', id, request, yes, async (body) => {
+      assert.equal(body.local_folder_assistant, true);
+      assert.equal(body.message, request.prompt);
+      return response(JSON.stringify({ tool: 'write', path: 'hello.md', content: 'new' }));
+    });
+  assert.equal((await run()).file, path.join(folder, 'hello (1).md'));
+  assert.equal(fs.readFileSync(path.join(folder, 'hello.md'), 'utf8'), 'example');
+  const backup = fs.mkdtempSync(path.join(folder, 'backup'));
+  const b = w.grant('a', backup, 'backup');
+  w.roots.get(id).backup = b.id;
+  const ro = w.grant('a', folder, 'readonly');
+  assert.throws(() => w.save('a', ro.id, 'test'));
+  assert.throws(() => w.save('a', id, 'x', '../out.txt'));
+  assert.throws(() => w.save('b', id, 'x'));
+  const open = fs.openSync;
+  const mock = t.mock.method(fs, 'openSync', (p, ...args) => {
+    if (path.dirname(p) === folder) throw Object.assign(Error(), { code: 'EACCES' });
+    return open(p, ...args);
+  });
+  assert.equal(path.dirname((await run()).file), path.join(folder, '_agent_output'));
+  mock.mock.mockImplementation((p, ...args) => {
+    if (path.dirname(p) !== backup) throw Object.assign(Error(), { code: 'EROFS' });
+    return open(p, ...args);
+  });
+  assert.equal(path.dirname((await run()).file), backup);
+  w.revoke('a', id);
+  assert.throws(() => w.root('a', b.id));
+});
+test('disconnected primary after model turn still permits the authorized backup', async (t) => {
+  const {w,folder}=setup(t);
+  const primary=fs.mkdtempSync(path.join(folder,'primary'));
+  const {id}=w.grant('a',primary,'direct');
+  w.roots.get(id).backup=w.grant('a',folder,'backup').id;
+  const done=await w.run('a',id,request,yes,async ()=>{
+    fs.rmdirSync(primary);
+    return response('complete');
+  });
+  assert.equal(done.reason,'ENOENT');
+  assert.equal(path.dirname(done.file),folder);
+  assert.equal(fs.readFileSync(done.file,'utf8'),'complete');
+});
