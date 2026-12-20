@@ -1,14 +1,25 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { CollaborationEntry, collaborationPath, type Seed } from './collaboration/model';
 import { authHeader, request } from './api/client';
 import ManagedApps from './ManagedApps';
-import WorkBoard from './WorkBoard';
 import { APP_BASE } from './lib/app-path';
 
 import { notify } from '@/components/ui/app-toast';
 
+const WorkBoard = lazy(()=>import('./WorkBoard'));
+
 type Pending = {id:string; target:string; operation:string; content:string; previous:string; session:string};
 
-export default function BluejayPanel() {
+export default function BluejayPanel({children}: {children: ReactNode}) {
+  const [access, setAccess] = useState({enabled: false, history: false});
+  const [seed, setSeed] = useState<Seed>();
+  useEffect(() => {
+    let live = true;
+    request<typeof access>(collaborationPath + '/availability')
+      .then(value => { if (live && value) setAccess(value); })
+      .catch(() => {}); // Compatible with the RC6 server.
+    return () => { live = false; };
+  }, []);
   const [mention,mentionApp]=useState<{name:string;text:string}>();
   useEffect(()=>{
     function openApp(e:Event){mentionApp((e as CustomEvent).detail);setBoard(false);setOpen(true)}
@@ -90,8 +101,18 @@ export default function BluejayPanel() {
     }catch{setError('请检查表单 JSON、登录状态和 Dify 连接。');}
     finally{setBusy(false);}
   }
-  return <aside className="fixed right-5 bottom-20 z-50 flex flex-col items-end gap-2 text-sm">
-    {board&&<WorkBoard close={()=>setBoard(false)}/>}
+  const openBoard = useCallback((initial?: Seed) => {
+    setSeed(initial);
+    setOpen(false);
+    setBoard(true);
+  }, []);
+  return <CollaborationEntry.Provider value={access.enabled ? openBoard : null}>
+  {children}
+  <aside className="fixed right-5 bottom-20 z-50 flex flex-col items-end gap-2 text-sm">
+    {board&&<Suspense fallback={<span role="status">正在打开工作台…</span>}>
+      <WorkBoard close={()=>{setBoard(false);setSeed(undefined);}} seed={seed}
+        collaboration={access.enabled || access.history}/>
+    </Suspense>}
     {open&&<section className="max-h-[68vh] w-[min(390px,90vw)] space-y-3 overflow-auto rounded-2xl border bg-white p-5 text-slate-800 shadow-xl">
       {items.map(item=><article key={item.id} className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3">
         <strong>本人确认 · {item.operation==='drive_mkdir'?'新建目录':item.operation==='delete'?'删除文件':item.operation.startsWith('drive_')||item.previous==='absent'?'新建文件':'覆盖文件'}</strong>
@@ -113,7 +134,7 @@ export default function BluejayPanel() {
       </details>
       {error&&<p role="alert" className="text-red-700">{error}</p>}
     </section>}
-    <button className="rounded-full border bg-white px-4 py-2 text-blue-800 shadow" onClick={()=>{setOpen(false);setBoard(true);}}>协作工作台</button>
+    <button className="rounded-full border bg-white px-4 py-2 text-blue-800 shadow" onClick={()=>openBoard()}>协作工作台</button>
     <button className="rounded-full border bg-white px-4 py-2 text-blue-800 shadow" onClick={()=>setOpen(!open)}>{open?'收起': '应用员工'} · 本人确认 {items.length}</button>
-  </aside>;
+  </aside></CollaborationEntry.Provider>;
 }

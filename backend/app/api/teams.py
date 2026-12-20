@@ -78,6 +78,7 @@ from app.teams.service import (
     get_team,
     get_team_leader,
     list_team_members,
+    shared_teams,
     normalize_blackboard_content,
     normalize_blackboard_tags,
     record_task_event,
@@ -255,7 +256,7 @@ def list_teams(
     ensure_tenant(db, tenant_id)
     _ensure_request_tenant(tenant_id, current_user)
     rows = db.exec(
-        select(Team).where(Team.tenant_id == tenant_id).order_by(Team.updated_at.desc())
+        shared_teams(tenant_id).order_by(Team.updated_at.desc())
     ).all()
     from app.db.models import TeamMember
     memberships = db.exec(select(TeamMember).where(TeamMember.team_id.in_([row.id for row in rows]))).all() if rows else []
@@ -1382,7 +1383,7 @@ def list_team_threads(
     """TL 对话会话 + 任务执行会话,按 updated_at 倒序取 50 条。"""
     ensure_tenant(db, tenant_id)
     _ensure_request_tenant(tenant_id, current_user)
-    teams = list(db.exec(select(Team).where(Team.tenant_id == tenant_id)).all())
+    teams = list(db.exec(shared_teams(tenant_id)).all())
     threads: list[TeamThreadRead] = []
     for team in teams:
         leader = get_team_leader(db, team.id)

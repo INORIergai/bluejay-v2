@@ -1,5 +1,6 @@
 import type { FormEvent } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { CollaborationEntry } from '@/collaboration/model';
 
 import WorkspaceControls from './WorkspaceControls';
 import {desktop} from '@/runtime';
@@ -7,7 +8,7 @@ import LocalComputer from './LocalComputer';
 import DirectoryControl from './DirectoryControl';
 import EmployeeAvatar from '@/components/EmployeeAvatar';
 import StaffdeckIcon from '@/components/StaffdeckIcon';
-import { Monitor, X } from 'lucide-react';
+import { Monitor, UsersRound, X } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -70,6 +71,7 @@ import SlashCommandChip from './SlashCommandChip';
 
 export default function Composer({ chat }: { chat: UseChatSession }) {
   const { t } = useI18n();
+  const collaborate = useContext(CollaborationEntry);
   const {
     input,
     setInput,
@@ -496,6 +498,12 @@ export default function Composer({ chat }: { chat: UseChatSession }) {
                     <StaffdeckIcon name="upload" size={16} />
                     <span>上传文件</span>
                   </DropdownMenuItem>
+                  {collaborate && (
+                    <DropdownMenuItem className={CHAT_MENU_ITEM_CLASS} onSelect={() => collaborate({goal: input})}>
+                      <UsersRound size={16} aria-hidden="true" />
+                      <span>{t('智能协作')}</span>
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem className={CHAT_MENU_ITEM_CLASS} onSelect={() => handleComposerPlusAction('scheduled_task')}>
                     <StaffdeckIcon name="clock" size={16} />
                     <span>定时任务</span>

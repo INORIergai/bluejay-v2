@@ -391,18 +391,21 @@ def board(user: User = Depends(get_current_user), db: Session = Depends(get_sess
     for s in sessions:
         task = tasks.get(s.id)
         info = task.report_json if task else s.context_state_json.get("bluejay_origin", {})
+        collaboration = task.id if task and task.id.startswith("collab_") else None
+        kind = {"thread": "讨论", "branch": "分支"}.get(info.get("kind"), "会话")
+        if task:
+            kind = "智能协作" if collaboration else "转交"
         result.append(
             dict(
                 id=s.id,
                 title=s.title or "新对话",
                 agent=names.get(s.agent_id, "员工"),
                 agent_id=s.agent_id,
-                kind="转交"
-                if task
-                else {"thread": "讨论", "branch": "分支"}.get(info.get("kind"), "会话"),
+                collaboration_id=collaboration,
+                kind=kind,
                 status=task.status if task else s.status,
                 tokens=usage.get(s.id),
-                source=info.get("source") or info.get("session"),
+                source=None if collaboration else info.get("source") or info.get("session"),
                 dify=bool(info.get("dify")),
             )
         )

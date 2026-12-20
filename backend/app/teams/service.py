@@ -27,6 +27,12 @@ from app.session.cleanup import (
 )
 
 TEAM_MEMBER_ROLES = {"leader", "member"}
+# Private Bluejay workflows never participate in the shared team API or bidding.
+PRIVATE_TEAM_PREFIX = "bjcollab-"
+
+
+def shared_teams(tenant_id: str):
+    return select(Team).where(Team.tenant_id == tenant_id, ~Team.id.startswith(PRIVATE_TEAM_PREFIX))
 
 # 任务状态机:bidding 由竞标流程驱动,bidding -> pending 为中标/改判后待执行。
 TASK_STATUSES = {
@@ -328,7 +334,7 @@ def parse_blackboard_suggestions(reply: str) -> list[dict[str, Any]]:
 
 def get_team(db: Session, tenant_id: str, team_id: str) -> Team:
     team = db.get(Team, team_id)
-    if team is None or team.tenant_id != tenant_id:
+    if team is None or team.tenant_id != tenant_id or team.id.startswith(PRIVATE_TEAM_PREFIX):
         raise HTTPException(status_code=404, detail="Team not found")
     return team
 

@@ -1108,7 +1108,7 @@ function AuthedApp({
   if (location.pathname.startsWith(EnterpriseRoute.Workspace)) {
     return (
       <>
-      <BluejayPanel />
+      <BluejayPanel key={auth.user.tenant_id + ':' + auth.user.id}>
       {desktop && <button className="fixed bottom-5 right-5 z-50 rounded-xl bg-blue-700 px-5 py-3 text-white" onClick={() => setDesk(true)}>开发工作台</button>}
       {desk && <Suspense fallback={null}><Desktop close={() => setDesk(false)} /></Suspense>}
       <Routes>
@@ -1124,6 +1124,7 @@ function AuthedApp({
         />
         <Route path="/workspace/chat/:sessionId" element={<ChatPage />} />
       </Routes>
+      </BluejayPanel>
       </>
     );
   }

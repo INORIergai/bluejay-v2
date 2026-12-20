@@ -8,6 +8,8 @@ services:
       target: app
     environment:
       BLUEJAY_INITIAL_ADMIN_PASSWORD:
+      BLUEJAY_COLLABORATION_BASE_URL:
+      BLUEJAY_COLLABORATION_TOKENS:
     ports:
       - "127.0.0.1:${BLUEJAY_HOST_PORT:-8787}:8787"
     volumes:

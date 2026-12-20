@@ -26,7 +26,7 @@ from test_teams_bidding import (
 from app.api import chat as chat_api
 from app.api import teams as teams_api
 from app.core import AgentLoop
-from app.db.models import AgentEvent, ChatSession, Message, TeamTask, TeamWakeEvent
+from app.db.models import AgentEvent, AgentProfile, ChatSession, Message, TeamTask, TeamWakeEvent
 from app.session.session_schema import ChatTurnRequest, ChatTurnResponse, SessionPublic
 from app.teams import wakeup
 from app.teams.schema import TeamTLChatRequest
@@ -542,6 +542,18 @@ def test_chat_turn_allows_tenant_member_on_team_session(monkeypatch: pytest.Monk
             )
 
         monkeypatch.setattr(AgentLoop, "handle_turn", fake_handle_turn)
+        # A shared session does not itself grant permission to use a private employee.
+        with pytest.raises(HTTPException) as denied:
+            chat_api.chat_turn(
+                ChatTurnRequest(tenant_id="tenant_demo", session_id=session.id,
+                                client_turn_id="ct_private_staff", message="聊聊规划"),
+                _member_user(), db,
+            )
+        assert denied.value.status_code == 403
+        leader = db.get(AgentProfile, "agent_tl")
+        leader.metadata_json = {**leader.metadata_json, "published_to_gallery": True}
+        db.add(leader)
+        db.commit()
         # 会话 user_id 是 user_admin,同租户成员 user_member 发言不再被所有权校验挡住
         response = chat_api.chat_turn(
             ChatTurnRequest(

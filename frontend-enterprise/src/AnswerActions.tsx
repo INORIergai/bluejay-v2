@@ -1,5 +1,6 @@
-import { useRef, useState, useEffect } from 'react';
-import { Copy, GitFork, MessageSquareReply, Send, Check, X } from 'lucide-react';
+import { useContext, useRef, useState, useEffect } from 'react';
+import { Copy, GitFork, MessageSquareReply, Send, Check, X, UsersRound } from 'lucide-react';
+import { CollaborationEntry } from './collaboration/model';
 import { APP_BASE } from './lib/app-path';
 import { request, TENANT_ID } from './api/client';
 import BluejayMotion from './components/BluejayMotion';
@@ -13,6 +14,7 @@ export default function AnswerActions({session,id,text,personal}:{
   session:string;id:string;text:string;personal:boolean
 }) {
   const [thread,setThread]=useState<Thread>();
+  const collaborate = useContext(CollaborationEntry);
   const dialog=useRef<HTMLDialogElement>(null);
   const [agents,setAgents]=useState<Employee[]>([]);
   const [note,setNote]=useState('');
@@ -71,6 +73,7 @@ export default function AnswerActions({session,id,text,personal}:{
       <button className={button} disabled={pending} title="从此处新建独立会话" onClick={()=>branch('branch')}><GitFork size={15}/>分支</button>
       <button className={button} disabled={pending} title="在此回答下继续讨论" onClick={()=>branch('thread')}><MessageSquareReply size={15}/>讨论串</button>
       <button className={button} onClick={open} title="钩子 · 交给员工或 Dify 继续处理"><Send size={15}/>{result?'查看结果':'钩子转交'}</button>
+      {collaborate && <button className={button} onClick={()=>collaborate({material:text})} title="将此回答作为参考材料，确认后开始"><UsersRound size={15}/>智能协作</button>}
     </>}
     {note&&!dialog.current?.open&&<span role="status" className="text-xs text-amber-800">{note}</span>}
     {thread&&<Discussion thread={thread} source={text} close={()=>setThread(undefined)}/>}

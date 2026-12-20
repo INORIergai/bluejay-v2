@@ -36,6 +36,8 @@ from app.async_jobs import shutdown_async_jobs, start_async_jobs
 from app.a2a import recover_codex_a2a_tasks, router as a2a_router, stop_codex_a2a_tasks
 from app.channels import start_channel_services, stop_channel_services
 from app.config import get_settings
+from app.collaboration.api import router as collaboration_router
+from app.collaboration.jobs import recover as recover_collaborations
 from app.core.harness_recovery import (
     recover_orphan_harness_runs,
     start_harness_recovery_sweeper,
@@ -95,6 +97,9 @@ def on_startup() -> None:
         watch_skills(app)
         from staffdeck_harness.runtime.services import recover_runtime_runs
         recover_runtime_runs(startup=True)
+        from staffdeck_harness.runtime.services import maintenance_sessions
+        for db in maintenance_sessions():
+            recover_collaborations(db)
         recover_codex_a2a_tasks()
         recover_a2a_client_tasks()
         start_background_worker()
@@ -150,6 +155,7 @@ app.include_router(desktop_router)
 app.include_router(oidc_router)
 app.include_router(governance_router)
 app.include_router(work_router)
+app.include_router(collaboration_router)
 from app.bluejay_catalog import router as catalog_router
 app.include_router(catalog_router)
 app.include_router(bluejay_router)
