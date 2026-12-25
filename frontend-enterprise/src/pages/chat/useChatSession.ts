@@ -299,6 +299,18 @@ function scheduledTaskStatusTraceLine(phase: string, data: Record<string, unknow
   return null;
 }
 
+export type DifyFormField = {
+  variable: string;
+  label: string;
+  type: string;
+  required: boolean;
+  options: string[];
+  default: string;
+  hint: string;
+  placeholder: string;
+  max_length: number;
+};
+
 export type UseChatSession = ReturnType<typeof useChatSession>;
 
 export type UseChatSessionOptions = {
@@ -598,6 +610,34 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     ? teams.find((team) => team.id === currentSession.team_id) || null
     : null;
   const displayedAgent = invalidDraftAgentId || draftAgentLoading ? null : (sessionAgent || draftAgent || defaultAgent);
+  const displayedAgentRuntime = (displayedAgent?.metadata as { runtime?: string } | undefined)?.runtime;
+  const [difyFields, setDifyFields] = useState<DifyFormField[]>([]);
+  const [difyInputs, setDifyInputs] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!displayedAgent?.id || displayedAgentRuntime !== 'dify') {
+      setDifyFields([]);
+      setDifyInputs({});
+      return;
+    }
+    let cancelled = false;
+    api
+      .get<{ fields: DifyFormField[] }>(`/api/bluejay/dify/apps/${encodeURIComponent(displayedAgent.id)}/form`)
+      .then((data) => {
+        if (cancelled) return;
+        const fields = data?.fields || [];
+        setDifyFields(fields);
+        setDifyInputs(Object.fromEntries(fields.map((field) => [field.variable, field.default ?? ''])));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDifyFields([]);
+          setDifyInputs({});
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [displayedAgent?.id, displayedAgentRuntime]);
   const displayedProfile = displayedAgent ? employeeProfile(displayedAgent) : null;
   const emptyProfileTags = displayedAgent?.id === 'bluejay-workspace' ? ['日常对话', '办公自动化', '代码开发'] : displayedProfile?.workStyles.length
     ? displayedProfile.workStyles.slice(0, 3)
@@ -3202,6 +3242,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
         client_turn_id: turnId,
         ...(prepared.computerUse ? { use_computer: true } : {}),
         attachments: outgoingAttachments,
+        ...(Object.keys(difyInputs).length ? { dify_inputs: difyInputs } : {}),
         channel: 'web',
         interaction_mode: resolvedInteractionMode,
         client_timezone: getClientTimeZone(),
@@ -3345,13 +3386,16 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
       return;
     }
     if (!input.trim() && readyComposerAttachments.length === 0) return;
-    const mention = input.trim().match(/^@Dify[:：]([^\n]+?)(?:\n|$)([\s\S]*)/i);
+    const rawMentionInput = input.trim();
+    const mention = rawMentionInput.match(/^@Dify[:：]\s*([^\s\n]+)[ \t]+([^\n][\s\S]*)$/i)
+      || rawMentionInput.match(/^@Dify[:：]([^\n]+?)(?:\n|$)([\s\S]*)/i);
     if (mention && resolvedInteractionMode === 'normal') {
       if (readyComposerAttachments.length || uploadingComposerAttachment) {
         notify.warning('请在应用表单中重新选择附件，聊天附件不会自动转发。');
         return;
       }
       window.dispatchEvent(new CustomEvent('bluejay-mention', { detail: { name: mention[1].trim(), text: mention[2].trim() } }));
+      setInput('');
       return;
     }
     if (uploadingComposerAttachment) {
@@ -3398,6 +3442,15 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
       notify.warning('该任务没有绑定数字员工，请新建任务后再发送');
       return;
     }
+    if (sessionAgentId === displayedAgent?.id && difyFields.length) {
+      const missing = difyFields.filter(
+        (field) => field.required && !String(difyInputs[field.variable] ?? '').trim(),
+      );
+      if (missing.length) {
+        notify.warning(`请先填写：${missing.map((field) => field.label).join('、')}`);
+        return;
+      }
+    }
     const prepared: PreparedChatTurn = {
       queueId: `queue_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       conversationId: currentConversationId,
@@ -3440,6 +3493,8 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     composerIntent,
     computerUse,
     currentSessionRunning,
+    difyFields,
+    difyInputs,
     displayedAgent?.id,
     enqueuePreparedTurn,
     ensureModelAvailable,
@@ -3604,6 +3659,9 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     // composer
     input,
     setInput,
+    difyFields,
+    difyInputs,
+    setDifyInputs,
     slashCommands,
     composerAttachments,
     composerDragActive,

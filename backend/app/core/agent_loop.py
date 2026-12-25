@@ -205,6 +205,8 @@ class AgentLoop:
     def handle_turn(self, request: ChatTurnRequest) -> ChatTurnResponse:
         request._control_subject = getattr(self.db, "info", {}).get("staffdeck_control_subject")
         request._runtime_namespace = getattr(self.db, "info", {}).get("staffdeck_namespace", "oss-local")
+        if self._dify_request_agent(request) is not None:
+            return self._handle_dify_turn(request)
         engine = self._open_engine(request)
         chat_session: ChatSession | None = None
         user_message_id: str | None = None
@@ -350,7 +352,266 @@ class AgentLoop:
         request._runtime_namespace = getattr(self.db, "info", {}).get("staffdeck_namespace", "oss-local")
         yield from self._handle_turn_stream_v2(request)
 
+    def _dify_agent_profile(self, tenant_id: str, agent_id: str | None) -> AgentProfile | None:
+        if not agent_id:
+            return None
+        row = self.db.get(AgentProfile, agent_id)
+        if row is None or row.tenant_id != tenant_id or row.status != "active":
+            return None
+        if (row.metadata_json or {}).get("runtime") != "dify":
+            return None
+        return row
+
+    def _dify_request_agent(self, request: ChatTurnRequest) -> AgentProfile | None:
+        agent_id = request.agent_id
+        if not agent_id and request.session_id:
+            session = self.db.get(ChatSession, request.session_id)
+            agent_id = session.agent_id if session is not None else None
+        return self._dify_agent_profile(request.tenant_id, agent_id)
+
+    @staticmethod
+    def _dify_conversation(chat_session: ChatSession) -> str:
+        return str((chat_session.slots_json or {}).get("_dify_conversation") or "")
+
+    def _store_dify_conversation(self, chat_session: ChatSession, ticket: str) -> None:
+        if not ticket:
+            return
+        slots = dict(chat_session.slots_json or {})
+        slots["_dify_conversation"] = ticket
+        chat_session.slots_json = slots
+        self.db.add(chat_session)
+
+    def _dify_begin_turn(
+        self, request: ChatTurnRequest
+    ) -> tuple[ChatSession, bool, Message]:
+        session_request = _with_recoverable_first_session(request)
+        existing_session = (
+            self.db.get(ChatSession, session_request.session_id)
+            if session_request.session_id
+            else None
+        )
+        chat_session = get_or_create_harness_session(self, session_request)
+        created_session = existing_session is None
+        user_message = self._append_message(
+            request.tenant_id,
+            chat_session.id,
+            "user",
+            request.message,
+            metadata=self._user_message_metadata(request),
+        )
+        self.db.flush()
+        self.events.bind_turn(user_message.id, request.client_turn_id)
+        self.events.record(
+            request.tenant_id,
+            chat_session.id,
+            "user_message_received",
+            {
+                "message_id": user_message.id,
+                "turn_id": user_message.id,
+                "client_turn_id": request.client_turn_id,
+                "message": request.message,
+                "channel": request.channel,
+                "user_id": request.user_id,
+                "execution_engine": "dify",
+            },
+        )
+        self.db.commit()
+        return chat_session, created_session, user_message
+
+    def _dify_collect_reply(
+        self, request: ChatTurnRequest, chat_session: ChatSession
+    ) -> tuple[str, str]:
+        """Return (reply, error_text). Persists the sealed conversation ticket."""
+        from app.bluejay import DifyInput, dify
+
+        if request.attachments:
+            return "", "Dify 应用员工暂不支持在普通对话中附加文件，请使用「应用员工 → RC5 兼容应用」上传文件。"
+        extra: dict[str, str] = {}
+        chunks: list[str] = []
+        error_text = ""
+        try:
+            for chunk in dify(
+                request.tenant_id,
+                request.user_id,
+                DifyInput(
+                    query=request.message,
+                    inputs=request.dify_inputs or {},
+                    conversation=self._dify_conversation(chat_session),
+                    attachment="",
+                    agent_id=chat_session.agent_id or request.agent_id or "",
+                ),
+                extra,
+            ):
+                chunks.append(chunk)
+        except ValueError as exc:
+            logger.warning("Dify application turn failed: %s", exc)
+            error_text = str(exc) or "Dify 服务未配置、会话过期或请求未完成"
+        except Exception as exc:  # noqa: BLE001 - Dify failure becomes a normal assistant reply
+            logger.warning("Dify application turn failed: %s", exc)
+            error_text = "Dify 服务未配置、会话过期或请求未完成"
+        if extra.get("conversation"):
+            self._store_dify_conversation(chat_session, extra["conversation"])
+        self._record_dify_usage(request, chat_session, extra)
+        return "".join(chunks), error_text
+
+    def _record_dify_usage(self, request, chat_session, extra) -> None:
+        usage = extra.get("usage") if isinstance(extra, dict) else None
+        if not isinstance(usage, dict):
+            return
+        inp = usage.get("prompt_tokens") if isinstance(usage.get("prompt_tokens"), int) else 0
+        out = usage.get("completion_tokens") if isinstance(usage.get("completion_tokens"), int) else 0
+        total = usage.get("total_tokens") if isinstance(usage.get("total_tokens"), int) else inp + out
+        if not total:
+            return
+        try:
+            self.events.record(
+                request.tenant_id,
+                chat_session.id,
+                "llm_call_finished",
+                {
+                    "status": "success",
+                    "source": "dify",
+                    "input_tokens": inp,
+                    "output_tokens": out,
+                    "total_tokens": total,
+                },
+            )
+        except Exception:
+            logger.exception("failed to record Dify token usage")
+
+    def _handle_dify_turn(self, request: ChatTurnRequest) -> ChatTurnResponse:
+        chat_session, _, user_message = self._dify_begin_turn(request)
+        reply, error_text = self._dify_collect_reply(request, chat_session)
+        reply = reply or error_text or "Dify 应用没有返回内容。"
+        step_result = StepAgentResult(action="reply")
+        reply = self._finalize_turn(
+            chat_session,
+            request.tenant_id,
+            reply,
+            step_result,
+            request.message,
+            user_message_id=user_message.id,
+            assistant_metadata_override={"execution_engine": "dify"},
+        )
+        self.db.commit()
+        self.db.refresh(chat_session)
+        return ChatTurnResponse(
+            reply=reply,
+            session_id=chat_session.id,
+            runtime_error_code=None,
+            step_result=step_result,
+            session_state=public_session(chat_session),
+        )
+
+    def _handle_dify_turn_stream(self, request: ChatTurnRequest) -> Iterator[dict[str, object]]:
+        from app.bluejay import DifyInput, dify
+
+        chat_session, created_session, user_message = self._dify_begin_turn(request)
+        if created_session:
+            yield self._stream_event(
+                "session_created",
+                chat_session,
+                {
+                    "sessionId": chat_session.id,
+                    "turn_id": user_message.id,
+                    "client_turn_id": request.client_turn_id,
+                    "execution_engine": "dify",
+                },
+            )
+        yield self._stream_event(
+            "user_message_received",
+            chat_session,
+            self._turn_payload(
+                {
+                    "sessionId": chat_session.id,
+                    "message_id": user_message.id,
+                    "client_turn_id": request.client_turn_id,
+                    "execution_engine": "dify",
+                },
+                user_message.id,
+            ),
+        )
+        chunks: list[str] = []
+        error_text = ""
+        if request.attachments:
+            error_text = "Dify 应用员工暂不支持在普通对话中附加文件，请使用「应用员工 → RC5 兼容应用」上传文件。"
+        else:
+            extra: dict[str, str] = {}
+            try:
+                for chunk in dify(
+                    request.tenant_id,
+                    request.user_id,
+                    DifyInput(
+                        query=request.message,
+                        inputs=request.dify_inputs or {},
+                        conversation=self._dify_conversation(chat_session),
+                        attachment="",
+                        agent_id=chat_session.agent_id or request.agent_id or "",
+                    ),
+                    extra,
+                ):
+                    chunks.append(chunk)
+                    yield self._stream_event(
+                        "stream_delta",
+                        chat_session,
+                        self._turn_payload(
+                            {
+                                "content": chunk,
+                                "client_turn_id": request.client_turn_id,
+                                "execution_engine": "dify",
+                            },
+                            user_message.id,
+                        ),
+                    )
+            except ValueError as exc:
+                logger.warning("Dify application turn failed: %s", exc)
+                error_text = str(exc) or "Dify 服务未配置、会话过期或请求未完成"
+            except Exception as exc:  # noqa: BLE001 - Dify failure becomes a normal assistant reply
+                logger.warning("Dify application turn failed: %s", exc)
+                error_text = "Dify 服务未配置、会话过期或请求未完成"
+            if extra.get("conversation"):
+                self._store_dify_conversation(chat_session, extra["conversation"])
+            self._record_dify_usage(request, chat_session, extra)
+        reply = "".join(chunks) or error_text or "Dify 应用没有返回内容。"
+        step_result = StepAgentResult(action="reply")
+        reply = self._finalize_turn(
+            chat_session,
+            request.tenant_id,
+            reply,
+            step_result,
+            request.message,
+            user_message_id=user_message.id,
+            assistant_metadata_override={"execution_engine": "dify"},
+        )
+        self.db.commit()
+        self.db.refresh(chat_session)
+        yield self._stream_event(
+            "stream_end",
+            chat_session,
+            self._turn_payload({"execution_engine": "dify"}, user_message.id),
+        )
+        yield self._stream_event(
+            "complete",
+            chat_session,
+            self._turn_payload(
+                {
+                    "reply": reply,
+                    "session_id": chat_session.id,
+                    "runtime_error_code": None,
+                    "router_decision": None,
+                    "step_result": step_result.model_dump(mode="json"),
+                    "tool_result": None,
+                    "session_state": public_session(chat_session).model_dump(mode="json"),
+                    "execution_engine": "dify",
+                },
+                user_message.id,
+            ),
+        )
+
     def _handle_turn_stream_v2(self, request: ChatTurnRequest) -> Iterator[dict[str, object]]:
+        if self._dify_request_agent(request) is not None:
+            yield from self._handle_dify_turn_stream(request)
+            return
         session_request = _with_recoverable_first_session(request)
         existing_session = (
             self.db.get(ChatSession, session_request.session_id)

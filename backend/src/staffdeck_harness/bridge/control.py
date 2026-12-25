@@ -150,12 +150,12 @@ class ExecutionHost:
                     continue
                 self.engine_results.add(call_id)
                 if error.get('code') == 'UNKNOWN_TOOL' and block.get('isError'):
-                    call = self.engine_calls.get(call_id, {})
-                    blocked = self.recovery.observe('engine:' + str(call.get('name') or ''),
-                        call.get('arguments'), {'success': False, 'error': error})
-                    if blocked:
-                        self.engine_failure = {**blocked,
-                            'message': '工具解析连续失败（UNKNOWN_TOOL），已停止自动重试；这些调用没有执行业务操作。'}
+                    # Engine-native unknown tool calls (for example a model guessing
+                    # a non-existent "Task" subagent tool) are returned to the model as
+                    # ordinary tool errors. Do not abort the whole turn on repetition:
+                    # the action budget still bounds looping, and the model usually
+                    # recovers by calling an mcp__staffdeck__* tool.
+                    continue
             self.exhausted = self.total_actions >= self.max_actions and self.capabilities.slot.finish is None
 
     def tool_schemas(self):

@@ -159,7 +159,9 @@ def exec_command(
     else:
         _validate_command(validation_command)
     workspace = _prepare_workspace(context)
-    backend = _checked_backend()
+    # When an administrator disables the extra OS sandbox, run directly on the
+    # host with bounded time/output in the dedicated workspace (see docstring).
+    backend = _checked_backend() if getattr(context, "sandbox_enabled", True) else "unsandboxed"
     command = _command_for_sandbox_workspace(command, backend)
     output_limit = min(
         args.max_output_bytes,
@@ -169,7 +171,12 @@ def exec_command(
     sandbox_temp: tempfile.TemporaryDirectory[str] | None = None
     sandbox_temp_path: Path | None = None
     try:
-        if backend == "srt":
+        if backend == "unsandboxed":
+            if sys.platform == "win32":
+                argv = ["powershell.exe", "-NoProfile", "-Command", command]
+            else:
+                argv = [_BASH_PATH, "--noprofile", "--norc", "-c", command]
+        elif backend == "srt":
             sandbox_temp = _create_srt_temp_directory()
             sandbox_temp_path = Path(sandbox_temp.name)
             settings_path = _write_srt_settings(
@@ -197,6 +204,8 @@ def exec_command(
         }
         if sandbox_temp_path is not None:
             process_kwargs["env"] = {"TMPDIR": str(sandbox_temp_path)}
+        if backend == "unsandboxed":
+            process_kwargs["env"] = {"PATH": _SANDBOX_PATH, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
         process = _run_bounded_process(argv, **process_kwargs)
     finally:
         if settings_path is not None:

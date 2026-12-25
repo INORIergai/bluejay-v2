@@ -6,6 +6,7 @@ import WorkspaceControls from './WorkspaceControls';
 import {desktop} from '@/runtime';
 import LocalComputer from './LocalComputer';
 import DirectoryControl from './DirectoryControl';
+import DifyInputFields from './DifyInputFields';
 import EmployeeAvatar from '@/components/EmployeeAvatar';
 import StaffdeckIcon from '@/components/StaffdeckIcon';
 import { Monitor, UsersRound, X } from 'lucide-react';
@@ -324,6 +325,12 @@ export default function Composer({ chat }: { chat: UseChatSession }) {
             onChange={handleComposerFileChange}
           />
           {composerDragActive && <div className={CHAT_COMPOSER_DROP_HINT_CLASS}>松开上传文件</div>}
+
+          <DifyInputFields
+            fields={chat.difyFields}
+            values={chat.difyInputs}
+            onChange={chat.setDifyInputs}
+          />
 
           {composerAttachments.length > 0 && (
             <div className={CHAT_COMPOSER_ATTACHMENTS_CLASS}>

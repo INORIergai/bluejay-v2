@@ -228,6 +228,7 @@ class ChatTurnRequest(BaseModel):
     user_id: Optional[str] = None
     message: str
     attachments: list["ChatAttachmentRead"] = Field(default_factory=list)
+    dify_inputs: dict[str, Any] = Field(default_factory=dict)
     channel: str = "web"
     interaction_mode: Literal["normal", "scheduled_task", "team_task", "team_tl"] = "normal"
     team_context: Optional["TeamPlannerContext"] = Field(default=None, exclude=True)

@@ -995,6 +995,8 @@ def chat_turn(
         request, http_request, chat_session if request.session_id else None, current_user,
     )
     ensure_tenant(db, request.tenant_id)
+    from app.bluejay import check_user_token_quota
+    check_user_token_quota(db, request.tenant_id, current_user)
     if not request.message.strip() and not request.attachments:
         raise HTTPException(status_code=400, detail="Message cannot be empty")
     original_message = request.message
@@ -1065,6 +1067,8 @@ def chat_stream(
     )
     request = _validate_chat_turn_attachments(request)
     ensure_tenant(db, request.tenant_id)
+    from app.bluejay import check_user_token_quota
+    check_user_token_quota(db, request.tenant_id, current_user)
     team_tl_team_id: str | None = None
     if request.session_id:
         chat_session = _ensure_chat_session_available(db, request.tenant_id, current_user.id, request.session_id)

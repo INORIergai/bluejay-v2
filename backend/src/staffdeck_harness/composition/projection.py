@@ -74,6 +74,7 @@ def agent_ref(row: AgentProfile) -> ResourceRef:
             "is_overall": bool(row.is_overall),
             "published_to_gallery": meta.get("published_to_gallery") is True,
             "shared_user_ids": tuple(meta.get("shared_user_ids") or ()),
+            "hidden_user_ids": tuple(meta.get("hidden_user_ids") or ()),
             "status": row.status,
         },
     )

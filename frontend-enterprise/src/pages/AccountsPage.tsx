@@ -1,7 +1,7 @@
 import { HrImport } from '../BluejayStudio';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { User } from 'lucide-react';
+import { KeyRound, ShieldCheck, User } from 'lucide-react';
 
 import AppHeader from '@/components/AppHeader';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -69,6 +69,25 @@ type AccountCreateDraft = {
   role: 'admin' | 'member';
 };
 
+type AccountPermissionAgent = {
+  id: string;
+  name: string;
+  status: string;
+  is_dify: boolean;
+  hidden: boolean;
+};
+
+type AccountPermissions = {
+  user_id: string;
+  username: string;
+  display_name?: string;
+  role: string;
+  hidden_agent_ids: string[];
+  token_limit: number;
+  used_tokens: number;
+  agents: AccountPermissionAgent[];
+};
+
 const ACCOUNT_PAGE_SIZE = 10;
 
 export function AccountRoleBadge({ role }: { role: EmployeeAccount['role'] }) {
@@ -102,6 +121,15 @@ export default function AccountsPage({
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<EmployeeAccount | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [resetTarget, setResetTarget] = useState<EmployeeAccount | null>(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetting, setResetting] = useState(false);
+  const [permTarget, setPermTarget] = useState<EmployeeAccount | null>(null);
+  const [permData, setPermData] = useState<AccountPermissions | null>(null);
+  const [permHidden, setPermHidden] = useState<string[]>([]);
+  const [permLimit, setPermLimit] = useState('0');
+  const [permLoading, setPermLoading] = useState(false);
+  const [permSaving, setPermSaving] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -204,6 +232,76 @@ export default function AccountsPage({
     }
   }
 
+  function openResetPassword(row: EmployeeAccount) {
+    setResetTarget(row);
+    setResetPassword('');
+  }
+
+  async function confirmResetPassword() {
+    const row = resetTarget;
+    if (!row) return;
+    const password = resetPassword.trim();
+    if (!password) {
+      notify.error('请输入新密码');
+      return;
+    }
+    setResetting(true);
+    try {
+      await api.post(`/api/bluejay/accounts/${row.id}/reset-password`, { password });
+      notify.success(`已重置 ${row.username} 的密码`);
+      setResetTarget(null);
+      setResetPassword('');
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : '重置密码失败');
+    } finally {
+      setResetting(false);
+    }
+  }
+
+  async function openPermissions(row: EmployeeAccount) {
+    setPermTarget(row);
+    setPermData(null);
+    setPermLoading(true);
+    try {
+      const data = await api.get<AccountPermissions>(`/api/bluejay/accounts/${row.id}/permissions`);
+      setPermData(data);
+      setPermHidden(data.hidden_agent_ids || []);
+      setPermLimit(String(data.token_limit || 0));
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : '加载账号权限失败');
+      setPermTarget(null);
+    } finally {
+      setPermLoading(false);
+    }
+  }
+
+  function togglePermAgent(agentId: string, visible: boolean) {
+    setPermHidden((current) => (
+      visible ? current.filter((id) => id !== agentId) : [...new Set([...current, agentId])]
+    ));
+  }
+
+  async function savePermissions() {
+    const row = permTarget;
+    if (!row) return;
+    const limit = Number.parseInt(permLimit.trim() || '0', 10);
+    if (Number.isNaN(limit) || limit < 0) {
+      notify.error('Token 限额必须是不小于 0 的整数（0 表示不限）');
+      return;
+    }
+    setPermSaving(true);
+    try {
+      await api.put(`/api/bluejay/accounts/${row.id}/visibility`, { hidden_agent_ids: permHidden });
+      await api.put(`/api/bluejay/accounts/${row.id}/quota`, { monthly_token_limit: limit });
+      notify.success('账号权限与限额已保存');
+      setPermTarget(null);
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : '保存权限失败');
+    } finally {
+      setPermSaving(false);
+    }
+  }
+
   function renderActions(row: EmployeeAccount) {
     if (row.source === 'base_identity') return <span className="text-xs text-muted-foreground">由 Base 管理</span>;
     const isProtected = row.role === 'admin';
@@ -219,6 +317,14 @@ export default function AccountsPage({
           <DropdownMenuItem className={MENU_ITEM_CLASS} onSelect={() => openEdit(row)}>
             <IconEdit />
             编辑
+          </DropdownMenuItem>
+          <DropdownMenuItem className={MENU_ITEM_CLASS} onSelect={() => openResetPassword(row)}>
+            <KeyRound className="size-3.5" />
+            重置密码
+          </DropdownMenuItem>
+          <DropdownMenuItem className={MENU_ITEM_CLASS} onSelect={() => void openPermissions(row)}>
+            <ShieldCheck className="size-3.5" />
+            AI 员工权限 / Token 限额
           </DropdownMenuItem>
           <DropdownMenuSeparator className="my-[2px] bg-[#eef0f4]" />
           <DropdownMenuItem
@@ -439,6 +545,120 @@ export default function AccountsPage({
         description="删除后该账号无法登录，但其创建的数字员工仍然保留。"
         onConfirm={() => void confirmDelete()}
       />
+
+      <Dialog open={Boolean(resetTarget)} onOpenChange={(next) => !next && setResetTarget(null)}>
+        <DialogContent
+          aria-describedby={undefined}
+          className="flex w-[calc(100%-2rem)] flex-col gap-[16px] overflow-hidden rounded-[14px] px-[20px] py-[16px] sm:max-w-[400px]"
+        >
+          <div className="flex items-center gap-[6px] px-[12px] text-[#757f9c]">
+            <KeyRound className="size-[14px] shrink-0" />
+            <DialogTitle className="text-[14px] font-normal leading-none text-[#757f9c]">
+              {resetTarget ? `重置密码：${resetTarget.username}` : '重置密码'}
+            </DialogTitle>
+          </div>
+          <div className="flex flex-col gap-[8px] px-[12px]">
+            <span className="text-[12px] text-[#858b9c]">输入新密码后立即生效，请告知账号本人。</span>
+            <Input
+              type="password"
+              value={resetPassword}
+              placeholder="请输入新密码"
+              onChange={(event) => setResetPassword(event.target.value)}
+            />
+          </div>
+          <div className="flex items-center justify-end gap-[8px] px-[12px]">
+            <UIButton
+              variant="outline"
+              disabled={resetting}
+              onClick={() => setResetTarget(null)}
+              className="h-[32px] w-[80px] rounded-[10px] border-[#e3e7f1] bg-white px-[12px] text-[14px] font-normal text-[#464c5e]"
+            >
+              取消
+            </UIButton>
+            <UIButton
+              disabled={resetting}
+              onClick={() => void confirmResetPassword()}
+              className="h-[32px] min-w-[80px] rounded-[10px] bg-[#18181a] px-[12px] text-[14px] font-normal text-white"
+            >
+              {resetting ? '提交中…' : '确定重置'}
+            </UIButton>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(permTarget)} onOpenChange={(next) => !next && setPermTarget(null)}>
+        <DialogContent
+          aria-describedby={undefined}
+          className="flex w-[calc(100%-2rem)] flex-col gap-[14px] overflow-hidden rounded-[14px] px-[20px] py-[16px] sm:max-w-[600px]"
+        >
+          <div className="flex items-center gap-[6px] px-[12px] text-[#757f9c]">
+            <ShieldCheck className="size-[14px] shrink-0" />
+            <DialogTitle className="text-[14px] font-normal leading-none text-[#757f9c]">
+              {permTarget ? `AI 员工权限 / Token 限额：${permTarget.username}` : 'AI 员工权限 / Token 限额'}
+            </DialogTitle>
+          </div>
+          {permLoading ? (
+            <p className="px-[12px] py-[20px] text-sm text-[#858b9c]">加载中…</p>
+          ) : permData ? (
+            <div className="flex max-h-[65vh] flex-col gap-[12px] overflow-auto px-[12px]">
+              <div className="rounded-[10px] border border-[#e3e7f1] bg-[#f8f9fc] p-3">
+                <p className="text-[12px] text-[#464c5e]">
+                  本月已用 Token：<strong>{permData.used_tokens}</strong>
+                  {permData.role === 'admin' && <span className="ml-2 text-[#858b9c]">管理员不受限额约束</span>}
+                </p>
+                <label className="mt-2 flex items-center gap-2 text-[12px] text-[#464c5e]">
+                  每月 Token 限额（0 表示不限）
+                  <Input
+                    type="number"
+                    min={0}
+                    value={permLimit}
+                    className="h-[30px] w-[140px]"
+                    onChange={(event) => setPermLimit(event.target.value)}
+                  />
+                </label>
+              </div>
+              <div>
+                <p className="mb-1 text-[12px] text-[#858b9c]">AI 员工可见性（勾选=可见；取消勾选=对该账号隐藏）</p>
+                <div className="grid max-h-[260px] gap-1 overflow-auto rounded-[10px] border border-[#e3e7f1] p-2 sm:grid-cols-2">
+                  {permData.agents.map((agent) => {
+                    const visible = !permHidden.includes(agent.id);
+                    return (
+                      <label key={agent.id} className="flex items-center gap-2 rounded px-1 py-1 text-[12px] text-[#18181a] hover:bg-[#f5f7fb]">
+                        <input
+                          type="checkbox"
+                          checked={visible}
+                          onChange={(event) => togglePermAgent(agent.id, event.target.checked)}
+                        />
+                        <span className="truncate" title={agent.name}>
+                          {agent.name}
+                          {agent.is_dify ? <span className="ml-1 text-[10px] text-[#7e96dc]">Dify</span> : null}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : null}
+          <div className="flex items-center justify-end gap-[8px] px-[12px]">
+            <UIButton
+              variant="outline"
+              disabled={permSaving}
+              onClick={() => setPermTarget(null)}
+              className="h-[32px] w-[80px] rounded-[10px] border-[#e3e7f1] bg-white px-[12px] text-[14px] font-normal text-[#464c5e]"
+            >
+              取消
+            </UIButton>
+            <UIButton
+              disabled={permSaving || permLoading || !permData}
+              onClick={() => void savePermissions()}
+              className="h-[32px] min-w-[80px] rounded-[10px] bg-[#18181a] px-[12px] text-[14px] font-normal text-white"
+            >
+              {permSaving ? '保存中…' : '保存'}
+            </UIButton>
+          </div>
+        </DialogContent>
+      </Dialog>
 
     </div>
   );

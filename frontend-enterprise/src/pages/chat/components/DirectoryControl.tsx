@@ -47,7 +47,11 @@ export default function DirectoryControl({ chat }: { chat: UseChatSession }) {
     .find((m) => m.role === 'assistant' && !m.isStreaming && m.content);
   const title = chat.input.trim();
   async function perform(action: string) {
-    if (!desktop || blocked || busy) return;
+    if (!desktop) {
+      notify.warning('网页无法访问本机磁盘：请使用 Bluejay 桌面客户端选择工作目录，或直接上传文件 / 使用个人 M 盘。');
+      return;
+    }
+    if (blocked || busy) return;
     setBusy(action);
     try {
       if (action === '选择') {

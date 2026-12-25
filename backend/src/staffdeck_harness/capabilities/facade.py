@@ -240,7 +240,7 @@ class SandboxFacade:
             task_frame_id=task_frame_id,
             tenant_id=ctx.tenant_id,
             workspace_root=self.workspace_root,
-            sandbox_enabled=True,
+            sandbox_enabled=sandbox_enabled,
             sandbox_network_mode=parse_network_policy(network_mode),
             sandbox_allowed_domains=allowed_domains,
         )

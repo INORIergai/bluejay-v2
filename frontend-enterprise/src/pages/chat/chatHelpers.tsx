@@ -2,6 +2,7 @@ import { moduleLabel, operationLabel } from '../../lib/harnessLabels';
 import { useState, type ReactNode } from 'react';
 
 import CodeBlock from '@/components/CodeBlock';
+import EChartsBlock from '@/components/EChartsBlock';
 import { ApiError } from '@/api/client';
 import type { StreamEvent } from '@/api/client';
 import { formatClientDateTime } from '@/lib/timezone';
@@ -485,8 +486,19 @@ export function renderMarkdownBlocks(
         index += 1;
       }
       if (index < lines.length) index += 1;
+      const code = codeLines.join('\n');
+      let chartOption: unknown;
+      if (language.toLowerCase() === 'echarts') {
+        try {
+          chartOption = JSON.parse(code);
+        } catch {
+          chartOption = undefined;
+        }
+      }
       blocks.push(
-        <CodeBlock key={key} className="md-code-block" code={codeLines.join('\n')} language={language || undefined} />,
+        chartOption !== undefined
+          ? <EChartsBlock key={key} option={chartOption} />
+          : <CodeBlock key={key} className="md-code-block" code={code} language={language || undefined} />,
       );
       blockIndex += 1;
       continue;

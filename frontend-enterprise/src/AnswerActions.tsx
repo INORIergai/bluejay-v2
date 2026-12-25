@@ -2,6 +2,7 @@ import { useContext, useRef, useState, useEffect } from 'react';
 import { Copy, GitFork, MessageSquareReply, Send, Check, X, UsersRound } from 'lucide-react';
 import { CollaborationEntry } from './collaboration/model';
 import { APP_BASE } from './lib/app-path';
+import { copyTextToClipboard } from './lib/clipboard';
 import { request, TENANT_ID } from './api/client';
 import BluejayMotion from './components/BluejayMotion';
 
@@ -28,7 +29,7 @@ export default function AnswerActions({session,id,text,personal}:{
   const url=(sid:string)=>APP_BASE+'/workspace/chat/'+encodeURIComponent(sid);
   const button='inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-slate-500 hover:bg-blue-50 hover:text-blue-700 focus-visible:ring-2 disabled:opacity-50';
   async function copy(){
-    try{await navigator.clipboard.writeText(text);setCopied(true);setNote('');setTimeout(()=>setCopied(false),1800);}
+    try{await copyTextToClipboard(text);setCopied(true);setNote('');setTimeout(()=>setCopied(false),1800);}
     catch{setNote('无法访问剪贴板，请选择正文复制');}
   }
   async function branch(kind:string){

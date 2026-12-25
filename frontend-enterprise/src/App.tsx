@@ -58,6 +58,7 @@ import GeneralSkillsPage, {
 import KnowledgeManagePage, { KnowledgeAddPage } from "./pages/KnowledgePage";
 import LoginPage from "./pages/LoginPage";
 import ModelsPage from "./pages/ModelsPage";
+import DifyAppsPage from "./pages/DifyAppsPage";
 import RuntimeSettingsPage from "./pages/RuntimeSettingsPage";
 import AdminPage from "./pages/admin/AdminPage";
 import { desktop } from "./runtime";
@@ -822,6 +823,16 @@ function Shell({
                 element={
                   isAdmin ? (
                     <ModelsPage currentUser={auth.user} onLogout={onLogout} />
+                  ) : (
+                    <Navigate to={EnterpriseRoute.Gallery} replace />
+                  )
+                }
+              />
+              <Route
+                path="/enterprise/dify-apps"
+                element={
+                  isAdmin ? (
+                    <DifyAppsPage currentUser={auth.user} />
                   ) : (
                     <Navigate to={EnterpriseRoute.Gallery} replace />
                   )

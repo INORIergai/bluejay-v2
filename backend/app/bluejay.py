@@ -13,18 +13,54 @@ from uuid import uuid4
 
 import httpx
 import yaml
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import update
 from sqlmodel import SQLModel, Session, select, Field as Column
 
 from app.db.database import get_session, engine
-from app.db.models import AgentProfile, GeneralSkill, User
-from app.security.auth import get_current_user
+from app.db.models import AgentEvent, AgentProfile, ChatSession, GeneralSkill, User
+from app.security.auth import get_current_user, hash_password
 from app.security.encryption import encrypt_secret, decrypt_secret
 
 router = APIRouter(prefix="/api/bluejay")
+
+def _private_host(hostname: str) -> bool:
+    """True when plain HTTP is acceptable for this Dify endpoint.
+
+    An on-premise Dify box commonly has no certificate. Two cases are allowed:
+    loopback/RFC1918 targets, and anything an operator explicitly opts into via
+    BLUEJAY_DIFY_ALLOW_HTTP (enterprises often put internal servers on public
+    IP ranges, which no address heuristic can recognise). Sending an API key in
+    clear text to an arbitrary internet host is still refused by default.
+    """
+    if os.getenv("BLUEJAY_DIFY_ALLOW_HTTP", "").strip() in ("1", "true", "yes"):
+        return True
+    if hostname in ("localhost", "127.0.0.1", "::1"):
+        return True
+    try:
+        parts = [int(piece) for piece in hostname.split(".")]
+    except ValueError:
+        return False
+    if len(parts) != 4 or any(piece < 0 or piece > 255 for piece in parts):
+        return False
+    return (
+        parts[0] == 10
+        or (parts[0] == 172 and 16 <= parts[1] <= 31)
+        or (parts[0] == 192 and parts[1] == 168)
+    )
+
+
+# On-premise Dify is frequently reachable only through the corporate proxy, and
+# RC6 hardcoded trust_env=False everywhere. Operators opt in here instead of
+# relying on ambient http_proxy, so a missing variable keeps the old behaviour.
+def dify_client_options():
+    proxy = os.getenv("BLUEJAY_DIFY_PROXY", "").strip()
+    if proxy:
+        return {"trust_env": False, "proxy": proxy}
+    return {"trust_env": False}
+
 log = logging.getLogger(__name__)
 
 
@@ -308,11 +344,81 @@ def decide(
     return {"state": row.state}
 
 
+class UserQuota(SQLModel, table=True):
+    """Per-account monthly token budget; 0 means unlimited."""
+
+    __tablename__ = "user_quota"
+    tenant_id: str = Column(primary_key=True)
+    user_id: str = Column(primary_key=True)
+    monthly_token_limit: int = 0
+    updated_at: float = 0.0
+
+
 class DifyBinding(SQLModel, table=True):
+    """Legacy single-app binding (kept so existing installs keep working)."""
+
     tenant: str = Column(primary_key=True)
     agent_id: str
     endpoint: str
     encrypted: str
+
+
+class DifyApp(SQLModel, table=True):
+    """One Dify workflow app = one AI employee. Several servers/apps per tenant."""
+
+    __tablename__ = "difyapp"
+    agent_id: str = Column(primary_key=True)
+    tenant: str = Column(index=True)
+    name: str = ""
+    endpoint: str
+    encrypted: str
+    mode: str = "Chatflow"
+
+
+def _ensure_dify_apps(db: Session) -> None:
+    """Create the multi-app table on older databases and copy legacy bindings."""
+    from sqlalchemy import inspect as sa_inspect
+
+    if not sa_inspect(engine).has_table("difyapp"):
+        DifyApp.__table__.create(engine, checkfirst=True)
+    for binding in db.exec(select(DifyBinding)).all():
+        if db.get(DifyApp, binding.agent_id):
+            continue
+        employee = db.get(AgentProfile, binding.agent_id)
+        meta = (employee.metadata_json or {}) if employee else {}
+        db.add(
+            DifyApp(
+                agent_id=binding.agent_id,
+                tenant=binding.tenant,
+                name=employee.name if employee else "Dify 应用员工",
+                endpoint=binding.endpoint,
+                encrypted=binding.encrypted,
+                mode=meta.get("dify_mode", "Chatflow"),
+            )
+        )
+    db.commit()
+
+
+def _validate_dify_endpoint(endpoint: str) -> str:
+    from urllib.parse import urlsplit
+
+    endpoint = endpoint.strip().rstrip("/")
+    parsed = urlsplit(endpoint)
+    if (
+        not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+        or not (
+            parsed.scheme == "https"
+            or (parsed.scheme == "http" and _private_host(parsed.hostname))
+        )
+    ):
+        raise HTTPException(422, "Use an HTTPS service API base URL")
+    if parsed.path in ("", "/"):
+        endpoint += "/v1"
+    return endpoint
 
 
 class DifySettings(BaseModel):
@@ -321,38 +427,62 @@ class DifySettings(BaseModel):
     api_key: str = Field(min_length=1, max_length=2048)
 
 
+DifyMode = Literal["Chatflow", "Chatbot", "Agent", "Workflow", "Completion"]
+
+
+class DifyAppCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    endpoint: str
+    api_key: str = Field(min_length=1, max_length=2048)
+    mode: DifyMode = "Chatflow"
+    description: str = ""
+
+
+class DifyAppUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=60)
+    endpoint: str | None = None
+    api_key: str = ""
+    mode: DifyMode | None = None
+    description: str | None = None
+
+
+def _dify_employee_metadata(mode: str, owner_id: str, existing: dict | None = None) -> dict:
+    meta = dict(existing or {})
+    meta.pop("hidden_from_staffdeck", None)
+    meta.update(
+        {
+            "runtime": "dify",
+            "dify_mode": mode,
+            "published_to_gallery": True,
+            "owner_user_id": meta.get("owner_user_id") or owner_id,
+            "role_name": meta.get("role_name") or "Dify 应用员工",
+            "avatar_kind": meta.get("avatar_kind") or "preset",
+            "avatar_preset": meta.get("avatar_preset") or "service-orbit",
+            "avatar_text": meta.get("avatar_text") or "D",
+            "avatar_tone": meta.get("avatar_tone") or "teal",
+            "expertise_tags": meta.get("expertise_tags") or ["Dify", "工作流"],
+            "work_styles": meta.get("work_styles") or [],
+            "work_modes": meta.get("work_modes") or [],
+        }
+    )
+    return meta
+
+
 @router.put("/dify")
 def configure_dify(
     body: DifySettings, user: User = Depends(get_current_user), db: Session = Depends(get_session)
 ):
-    from urllib.parse import urlsplit
-
     if user.role != "admin":
         raise HTTPException(403, "Administrator required")
-    url = urlsplit(body.endpoint)
-    if (
-        not url.hostname
-        or url.username
-        or url.password
-        or url.query
-        or url.fragment
-        or not (
-            url.scheme == "https"
-            or (url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1"))
-        )
-    ):
-        raise HTTPException(422, "Use an HTTPS service API base URL")
+    endpoint = _validate_dify_endpoint(body.endpoint)
+    _ensure_dify_apps(db)
     binding = db.get(DifyBinding, user.tenant_id)
     if not binding:
         employee = AgentProfile(
             tenant_id=user.tenant_id,
             name="Dify 应用员工",
-            description="Chatflow",
-            metadata_json={
-                "runtime": "dify",
-                "owner_user_id": user.id,
-                "hidden_from_staffdeck": True,
-            },
+            description=f"Dify 工作流应用（{body.mode}）",
+            metadata_json=_dify_employee_metadata(body.mode, user.id),
         )
         db.add(employee)
         binding = DifyBinding(tenant=user.tenant_id, agent_id=employee.id)
@@ -360,14 +490,243 @@ def configure_dify(
         employee = db.get(AgentProfile, binding.agent_id)
         if not employee or employee.tenant_id != user.tenant_id:
             raise HTTPException(409, "员工不可用")
-    employee.description = body.mode
-    employee.metadata_json = {**employee.metadata_json, "dify_mode": body.mode}
+    employee.description = f"Dify 工作流应用（{body.mode}）"
+    employee.metadata_json = _dify_employee_metadata(
+        body.mode, user.id, employee.metadata_json
+    )
     db.add(employee)
-    binding.endpoint = body.endpoint.rstrip("/")
+    binding.endpoint = endpoint
     binding.encrypted = encrypt_secret(body.api_key)
     db.add(binding)
+    app = db.get(DifyApp, binding.agent_id)
+    if not app:
+        app = DifyApp(agent_id=binding.agent_id, tenant=user.tenant_id)
+    app.name = employee.name
+    app.endpoint = binding.endpoint
+    app.encrypted = binding.encrypted
+    app.mode = body.mode
+    db.add(app)
     db.commit()
     return {"agent_id": binding.agent_id}
+
+
+@router.get("/dify/apps")
+def list_dify_apps(user: User = Depends(get_current_user), db: Session = Depends(get_session)):
+    _ensure_dify_apps(db)
+    rows = db.exec(
+        select(DifyApp).where(DifyApp.tenant == user.tenant_id).order_by(DifyApp.name)
+    ).all()
+    apps = []
+    for app in rows:
+        employee = db.get(AgentProfile, app.agent_id)
+        apps.append(
+            {
+                "agent_id": app.agent_id,
+                "name": employee.name if employee else app.name,
+                "endpoint": app.endpoint,
+                "mode": app.mode,
+                "description": employee.description if employee else "",
+                "status": employee.status if employee else "missing",
+            }
+        )
+    return {"apps": apps}
+
+
+def _dify_form_fields(user_input_form) -> list[dict]:
+    fields = []
+    for item in user_input_form or []:
+        spec = next(iter(item.values()), None) if isinstance(item, dict) else None
+        if not isinstance(spec, dict):
+            continue
+        fields.append(
+            {
+                "variable": spec.get("variable") or "",
+                "label": spec.get("label") or spec.get("variable") or "",
+                "type": spec.get("type") or "text-input",
+                "required": bool(spec.get("required")),
+                "options": spec.get("options") or [],
+                "default": spec.get("default") or "",
+                "hint": spec.get("hint") or "",
+                "placeholder": spec.get("placeholder") or "",
+                "max_length": spec.get("max_length") or 48,
+            }
+        )
+    return fields
+
+
+@router.get("/dify/apps/{agent_id}/form")
+def dify_app_form(
+    agent_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_session),
+):
+    _ensure_dify_apps(db)
+    app = db.get(DifyApp, agent_id)
+    employee = db.get(AgentProfile, agent_id)
+    if not app or app.tenant != user.tenant_id or not employee or employee.tenant_id != user.tenant_id:
+        raise HTTPException(404, "Dify 应用不存在")
+    url, key, _, _, _ = dify_config(user.tenant_id, user.id, agent_id)
+    try:
+        response = httpx.get(
+            url + "/parameters",
+            headers={"Authorization": f"Bearer {key}"},
+            timeout=15,
+            **dify_client_options(),
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(502, "读取 Dify 表单参数失败") from None
+    return {"agent_id": agent_id, "fields": _dify_form_fields(payload.get("user_input_form"))}
+
+
+@router.post("/dify/apps")
+def create_dify_app(
+    body: DifyAppCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_session),
+):
+    if user.role != "admin":
+        raise HTTPException(403, "Administrator required")
+    endpoint = _validate_dify_endpoint(body.endpoint)
+    _ensure_dify_apps(db)
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "请填写应用名称")
+    exists = db.exec(
+        select(AgentProfile).where(
+            AgentProfile.tenant_id == user.tenant_id, AgentProfile.name == name
+        )
+    ).first()
+    if exists:
+        raise HTTPException(409, "已有同名员工，请换一个名称")
+    employee = AgentProfile(
+        tenant_id=user.tenant_id,
+        name=name,
+        description=body.description.strip() or f"Dify 工作流应用（{body.mode}）",
+        metadata_json=_dify_employee_metadata(body.mode, user.id),
+    )
+    db.add(employee)
+    db.flush()
+    db.add(
+        DifyApp(
+            agent_id=employee.id,
+            tenant=user.tenant_id,
+            name=name,
+            endpoint=endpoint,
+            encrypted=encrypt_secret(body.api_key),
+            mode=body.mode,
+        )
+    )
+    db.commit()
+    return {"agent_id": employee.id, "name": name}
+
+
+@router.put("/dify/apps/{agent_id}")
+def update_dify_app(
+    agent_id: str,
+    body: DifyAppUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_session),
+):
+    if user.role != "admin":
+        raise HTTPException(403, "Administrator required")
+    _ensure_dify_apps(db)
+    app = db.get(DifyApp, agent_id)
+    employee = db.get(AgentProfile, agent_id)
+    if not app or not employee or app.tenant != user.tenant_id or employee.tenant_id != user.tenant_id:
+        raise HTTPException(404, "Dify 应用不存在")
+    if body.name is not None:
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(422, "请填写应用名称")
+        clash = db.exec(
+            select(AgentProfile).where(
+                AgentProfile.tenant_id == user.tenant_id,
+                AgentProfile.name == name,
+                AgentProfile.id != agent_id,
+            )
+        ).first()
+        if clash:
+            raise HTTPException(409, "已有同名员工，请换一个名称")
+        app.name = name
+        employee.name = name
+    if body.endpoint is not None:
+        app.endpoint = _validate_dify_endpoint(body.endpoint)
+        binding = db.get(DifyBinding, user.tenant_id)
+        if binding and binding.agent_id == agent_id:
+            binding.endpoint = app.endpoint
+            db.add(binding)
+    if body.api_key:
+        app.encrypted = encrypt_secret(body.api_key)
+        binding = db.get(DifyBinding, user.tenant_id)
+        if binding and binding.agent_id == agent_id:
+            binding.encrypted = app.encrypted
+            db.add(binding)
+    if body.mode is not None:
+        app.mode = body.mode
+        employee.metadata_json = _dify_employee_metadata(
+            body.mode, user.id, employee.metadata_json
+        )
+    if body.description is not None:
+        employee.description = body.description.strip() or f"Dify 工作流应用（{app.mode}）"
+    db.add(app)
+    db.add(employee)
+    db.commit()
+    return {"agent_id": agent_id}
+
+
+@router.delete("/dify/apps/{agent_id}")
+def delete_dify_app(
+    agent_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_session),
+):
+    if user.role != "admin":
+        raise HTTPException(403, "Administrator required")
+    _ensure_dify_apps(db)
+    app = db.get(DifyApp, agent_id)
+    employee = db.get(AgentProfile, agent_id)
+    if not app or app.tenant != user.tenant_id:
+        raise HTTPException(404, "Dify 应用不存在")
+    db.delete(app)
+    binding = db.get(DifyBinding, user.tenant_id)
+    if binding and binding.agent_id == agent_id:
+        db.delete(binding)
+    if employee and employee.tenant_id == user.tenant_id:
+        employee.status = "inactive"
+        db.add(employee)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/dify/info")
+def dify_info(user: User = Depends(get_current_user), db: Session = Depends(get_session)):
+    _ensure_dify_apps(db)
+    legacy = db.get(DifyBinding, user.tenant_id)
+    apps = db.exec(
+        select(DifyApp).where(DifyApp.tenant == user.tenant_id).order_by(DifyApp.name)
+    ).all()
+    listed = []
+    for app in apps:
+        employee = db.get(AgentProfile, app.agent_id)
+        if not employee or employee.tenant_id != user.tenant_id or employee.status != "active":
+            continue
+        listed.append(
+            {
+                "agent_id": app.agent_id,
+                "name": employee.name,
+                "mode": app.mode,
+                "endpoint": app.endpoint,
+            }
+        )
+    if not listed:
+        return {"configured": False, "agent_id": "", "name": "", "mode": "", "endpoint": "", "apps": []}
+    chosen = next(
+        (item for item in listed if legacy and item["agent_id"] == legacy.agent_id),
+        listed[0],
+    )
+    return {"configured": True, **chosen, "apps": listed}
 
 
 class DifyInput(BaseModel):
@@ -375,24 +734,46 @@ class DifyInput(BaseModel):
     inputs: dict = Field(default_factory=dict)
     conversation: str = ""
     attachment: str = ""
+    agent_id: str = ""
 
 
-def dify_config(tenant, owner):
+def dify_config(tenant, owner, agent_id=""):
     with Session(engine) as db:
-        binding = db.get(DifyBinding, tenant)
-        employee = db.get(AgentProfile, binding.agent_id) if binding else None
+        _ensure_dify_apps(db)
+        app = db.get(DifyApp, agent_id) if agent_id else None
+        if app is not None and app.tenant != tenant:
+            app = None
+        if app is None and not agent_id:
+            binding = db.get(DifyBinding, tenant)
+            if binding:
+                app = db.get(DifyApp, binding.agent_id)
+            if app is None:
+                app = db.exec(
+                    select(DifyApp)
+                    .where(DifyApp.tenant == tenant)
+                    .order_by(DifyApp.name)
+                ).first()
+        if app is None or app.tenant != tenant:
+            raise ValueError("Configure an active Dify employee")
+        employee = db.get(AgentProfile, app.agent_id)
         if not employee or employee.tenant_id != tenant or employee.status != "active":
             raise ValueError("Configure an active Dify employee")
-        url = binding.endpoint
-        key = decrypt_secret(binding.encrypted)
-        mode = employee.metadata_json.get("dify_mode", "Chatflow")
+        url = app.endpoint
+        key = decrypt_secret(app.encrypted)
+        mode = (employee.metadata_json or {}).get("dify_mode") or app.mode or "Chatflow"
+        selected_agent = app.agent_id
     identity = hashlib.sha256(json.dumps([tenant, owner]).encode()).hexdigest()
-    scope = hashlib.sha256(json.dumps([identity, url, key, mode]).encode()).hexdigest()
+    scope = hashlib.sha256(
+        json.dumps([identity, selected_agent, url, key, mode]).encode()
+    ).hexdigest()
     return url, key, identity, mode, scope
 
 
 def seal(scope, kind, value):
-    return encrypt_secret(json.dumps([scope, kind, int(time.time()) + 3600, value]))
+    ttl = 3600
+    if kind == "conversation":
+        ttl = int(os.environ.get("BLUEJAY_DIFY_CONVERSATION_TTL", str(30 * 24 * 3600)))
+    return encrypt_secret(json.dumps([scope, kind, int(time.time()) + ttl, value]))
 
 
 def unseal(scope, kind, value):
@@ -415,8 +796,57 @@ def _workflow_output(value, scope, extra):
     return {key: _workflow_output(item, scope, extra) for key, item in value.items()}
 
 
-def dify(tenant, owner, body, extra=None):
-    url, key, identity, mode, scope = dify_config(tenant, owner)
+def _dify_error_message(url, key, status, raw):
+    """Turn Dify HTTP errors into an actionable message for the chat user."""
+    try:
+        parsed = json.loads(raw)
+        detail = parsed.get("message") or parsed.get("code") or ""
+    except Exception:
+        detail = raw.decode("utf-8", "ignore")[:200]
+    if status == 401:
+        return "Dify API Key 无效或已失效，请在管理端「Dify 应用」中更新该应用的 API Key。"
+    if status == 400 and "required in input form" in detail:
+        hint = ""
+        try:
+            resp = httpx.get(
+                url + "/parameters",
+                headers={"Authorization": f"Bearer {key}"},
+                timeout=15,
+                **dify_client_options(),
+            )
+            form = resp.json().get("user_input_form") or []
+            parts = []
+            example = {}
+            for item in form:
+                spec = next(iter(item.values()), None) if isinstance(item, dict) else None
+                if not isinstance(spec, dict) or not spec.get("required"):
+                    continue
+                label = spec.get("label") or spec.get("variable")
+                variable = spec.get("variable") or ""
+                options = spec.get("options") or []
+                text = f"{label}（{variable}" + (
+                    f"：{' / '.join(str(o) for o in options)}" if options else ""
+                ) + "）"
+                parts.append(text)
+                if variable:
+                    example[variable] = options[0] if options else ""
+            if parts:
+                hint = "必填参数：" + "；".join(parts) + "。"
+                if example:
+                    hint += "示例表单 JSON：" + json.dumps(example, ensure_ascii=False)
+        except Exception:
+            hint = ""
+        return (
+            (hint + " " if hint else "")
+            + "请在对话页右下角「应用员工 → RC5 兼容应用」填写表单参数 JSON 后重新发送。"
+        ).strip()
+    return f"Dify 返回错误（HTTP {status}）：{detail or '未知错误'}"
+
+
+def dify(tenant, owner, body, extra=None, agent_id=""):
+    url, key, identity, mode, scope = dify_config(
+        tenant, owner, agent_id or getattr(body, "agent_id", "") or ""
+    )
     payload = dict(inputs=body.inputs.copy(), response_mode="streaming", user=identity)
     if mode in ("Workflow", "Completion"):
         route = "/workflows/run" if mode == "Workflow" else "/completion-messages"
@@ -425,7 +855,12 @@ def dify(tenant, owner, body, extra=None):
         route = "/chat-messages"
         payload["query"] = body.query
         if body.conversation:
-            payload["conversation_id"] = unseal(scope, "conversation", body.conversation)
+            try:
+                payload["conversation_id"] = unseal(scope, "conversation", body.conversation)
+            except ValueError:
+                # Tickets expire after an hour. An older session should open a new
+                # Dify conversation rather than failing the whole turn.
+                pass
     if body.attachment:
         file = unseal(scope, "upload", body.attachment)
         payload["files"] = [file]
@@ -437,9 +872,10 @@ def dify(tenant, owner, body, extra=None):
         headers={"Authorization": f"Bearer {key}"},
         json=payload,
         timeout=90,
-        trust_env=False,
+        **dify_client_options(),
     ) as response:
-        response.raise_for_status()
+        if response.status_code >= 400:
+            raise ValueError(_dify_error_message(url, key, response.status_code, response.read()))
         for line in response.iter_lines():
             if not line.startswith("data:"):
                 continue
@@ -459,22 +895,29 @@ def dify(tenant, owner, body, extra=None):
                 yield json.dumps(_workflow_output(outputs, scope, extra), ensure_ascii=False)
                 return
             elif event == "message_end":
+                if extra is not None:
+                    usage = (data.get("metadata") or {}).get("usage")
+                    if isinstance(usage, dict) and any(
+                        k in usage for k in ("prompt_tokens", "completion_tokens", "total_tokens")
+                    ):
+                        extra["usage"] = usage
                 return
             elif event == "error":
-                raise ValueError("Dify failed")
+                raise ValueError(f"Dify 执行失败：{data.get('message') or '请稍后重试'}")
     raise ValueError("Incomplete Dify stream")
 
 
-from fastapi import UploadFile, Response
-
-
 @router.post("/dify/upload")
-def upload(file: UploadFile, user: User = Depends(get_current_user)):
+def upload(
+    file: UploadFile,
+    agent_id: str = Form(""),
+    user: User = Depends(get_current_user),
+):
     content = file.file.read(10 * 1024 * 1024 + 1)
     if not content or len(content) > 10 * 1024 * 1024:
         raise HTTPException(413)
     try:
-        url, key, identity, mode, scope = dify_config(user.tenant_id, user.id)
+        url, key, identity, mode, scope = dify_config(user.tenant_id, user.id, agent_id)
         result = (
             httpx.post(
                 url + "/files/upload",
@@ -484,7 +927,7 @@ def upload(file: UploadFile, user: User = Depends(get_current_user)):
                     "file": (Path(file.filename or "document.txt").name, content, file.content_type)
                 },
                 timeout=60,
-                trust_env=False,
+                **dify_client_options(),
             )
             .raise_for_status()
             .json()
@@ -507,6 +950,7 @@ def upload(file: UploadFile, user: User = Depends(get_current_user)):
 
 class Download(BaseModel):
     ticket: str
+    agent_id: str = ""
 
 
 @router.post("/dify/download")
@@ -514,7 +958,7 @@ def download(body: Download, user: User = Depends(get_current_user)):
     from urllib.parse import urljoin, urlsplit
 
     try:
-        url, _, _, _, scope = dify_config(user.tenant_id, user.id)
+        url, _, _, _, scope = dify_config(user.tenant_id, user.id, body.agent_id)
         target = urljoin(url, unseal(scope, "download", body.ticket))
         dest = urlsplit(target)
         base = urlsplit(url)
@@ -522,7 +966,7 @@ def download(body: Download, user: User = Depends(get_current_user)):
             "/files/"
         ):
             raise ValueError()
-        with httpx.stream("GET", target, timeout=30, trust_env=False) as response:
+        with httpx.stream("GET", target, timeout=30, **dify_client_options()) as response:
             response.raise_for_status()
             content = bytearray()
             for chunk in response.iter_bytes():
@@ -546,10 +990,242 @@ def chat(body: DifyInput, user: User = Depends(get_current_user)):
             for chunk in dify(user.tenant_id, user.id, body, extra):
                 yield json.dumps({"delta": chunk}) + "\n"
             yield json.dumps({"done": True, **extra}) + "\n"
-        except (ValueError, httpx.HTTPError):
+        except ValueError as exc:
+            yield json.dumps({"error": str(exc) or "Dify 服务未配置、会话过期或请求未完成"}, ensure_ascii=False) + "\n"
+        except httpx.HTTPError:
             yield '{"error":"Dify 服务未配置、会话过期或请求未完成"}\n'
 
     return StreamingResponse(events(), media_type="application/x-ndjson")
+
+
+@router.get("/qcs-proxy/{path:path}")
+def qcs_proxy(path: str, request: Request):
+    """Forward signed QCS attachment URLs so the browser only talks to Bluejay."""
+    base = os.getenv("BLUEJAY_QCS_GATEWAY_URL", "http://host.docker.internal:8000").rstrip("/")
+    client = httpx.Client(timeout=120, trust_env=False)
+    upstream_request = client.build_request(
+        "GET", f"{base}/{path}", params=dict(request.query_params)
+    )
+    try:
+        upstream = client.send(upstream_request, stream=True)
+    except httpx.HTTPError:
+        client.close()
+        raise HTTPException(502, "QCS gateway unavailable") from None
+    if upstream.status_code >= 400:
+        status_code = upstream.status_code
+        upstream.close()
+        client.close()
+        raise HTTPException(status_code, "QCS gateway error")
+
+    def stream_body():
+        try:
+            for chunk in upstream.iter_bytes():
+                yield chunk
+        finally:
+            upstream.close()
+            client.close()
+
+    headers = {}
+    for name in ("content-type", "content-length", "cache-control", "content-disposition"):
+        value = upstream.headers.get(name)
+        if value:
+            headers[name] = value
+    return StreamingResponse(
+        stream_body(),
+        status_code=upstream.status_code,
+        headers=headers,
+        media_type=upstream.headers.get("content-type"),
+    )
+
+
+def _ensure_user_quota_table(db: Session) -> None:
+    from sqlalchemy import inspect as sa_inspect
+
+    if not sa_inspect(engine).has_table("user_quota"):
+        UserQuota.__table__.create(engine, checkfirst=True)
+
+
+def _month_start():
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).replace(tzinfo=None)
+
+
+def monthly_token_usage(db: Session, tenant_id: str, user_id: str) -> int:
+    rows = db.exec(
+        select(AgentEvent.payload_json)
+        .join(ChatSession, ChatSession.id == AgentEvent.session_id)
+        .where(
+            AgentEvent.tenant_id == tenant_id,
+            AgentEvent.event_type == "llm_call_finished",
+            AgentEvent.created_at >= _month_start(),
+            ChatSession.tenant_id == tenant_id,
+            ChatSession.user_id == user_id,
+        )
+    ).all()
+    total = 0
+    for data in rows:
+        if not isinstance(data, dict) or data.get("status", "success") != "success":
+            continue
+        tokens = data.get("total_tokens")
+        if tokens is None:
+            inp = data.get("input_tokens")
+            out = data.get("output_tokens")
+            tokens = (inp if isinstance(inp, int) else 0) + (out if isinstance(out, int) else 0)
+        if isinstance(tokens, (int, float)):
+            total += int(tokens)
+    return total
+
+
+def check_user_token_quota(db: Session, tenant_id: str, user: User) -> None:
+    """Raise 429 when a member has exhausted their monthly token budget."""
+    if getattr(user, "role", "member") == "admin":
+        return
+    _ensure_user_quota_table(db)
+    quota = db.get(UserQuota, (tenant_id, user.id))
+    if not quota or not quota.monthly_token_limit or quota.monthly_token_limit <= 0:
+        return
+    used = monthly_token_usage(db, tenant_id, user.id)
+    if used >= quota.monthly_token_limit:
+        raise HTTPException(
+            status_code=429,
+            detail=f"本月 token 配额已用完（已用 {used} / 限额 {quota.monthly_token_limit}），请联系管理员调整限额。",
+        )
+
+
+class AccountVisibilityBody(BaseModel):
+    hidden_agent_ids: list[str] = Field(default_factory=list)
+
+
+class AccountQuotaBody(BaseModel):
+    monthly_token_limit: int = Field(ge=0, le=1_000_000_000)
+
+
+class AccountResetPasswordBody(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
+
+
+def _require_tenant_account(db: Session, user: User, user_id: str) -> User:
+    if user.role != "admin":
+        raise HTTPException(403, "Administrator required")
+    target = db.get(User, user_id)
+    if not target or target.tenant_id != user.tenant_id:
+        raise HTTPException(404, "Account not found")
+    return target
+
+
+@router.get("/accounts/{user_id}/permissions")
+def account_permissions(
+    user_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_session),
+):
+    target = _require_tenant_account(db, user, user_id)
+    _ensure_user_quota_table(db)
+    quota = db.get(UserQuota, (user.tenant_id, target.id))
+    agents = db.exec(
+        select(AgentProfile)
+        .where(AgentProfile.tenant_id == user.tenant_id, AgentProfile.status != "deleted")
+        .order_by(AgentProfile.is_overall.desc(), AgentProfile.name)
+    ).all()
+    items = []
+    hidden_ids = []
+    for agent in agents:
+        meta = agent.metadata_json or {}
+        hidden = target.id in (meta.get("hidden_user_ids") or [])
+        if hidden:
+            hidden_ids.append(agent.id)
+        items.append(
+            {
+                "id": agent.id,
+                "name": agent.name,
+                "status": agent.status,
+                "is_dify": meta.get("runtime") == "dify",
+                "hidden": hidden,
+            }
+        )
+    return {
+        "user_id": target.id,
+        "username": target.username,
+        "display_name": target.display_name,
+        "role": target.role,
+        "hidden_agent_ids": hidden_ids,
+        "token_limit": quota.monthly_token_limit if quota else 0,
+        "used_tokens": monthly_token_usage(db, user.tenant_id, target.id),
+        "agents": items,
+    }
+
+
+@router.put("/accounts/{user_id}/visibility")
+def account_visibility(
+    user_id: str,
+    body: AccountVisibilityBody,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_session),
+):
+    target = _require_tenant_account(db, user, user_id)
+    hidden = set(body.hidden_agent_ids)
+    agents = db.exec(
+        select(AgentProfile).where(
+            AgentProfile.tenant_id == user.tenant_id, AgentProfile.status != "deleted"
+        )
+    ).all()
+    for agent in agents:
+        meta = dict(agent.metadata_json or {})
+        current = [uid for uid in (meta.get("hidden_user_ids") or []) if uid != target.id]
+        if agent.id in hidden:
+            current.append(target.id)
+        if current:
+            meta["hidden_user_ids"] = current
+        else:
+            meta.pop("hidden_user_ids", None)
+        agent.metadata_json = meta
+        db.add(agent)
+    db.commit()
+    return {"ok": True, "hidden_agent_ids": sorted(hidden)}
+
+
+@router.put("/accounts/{user_id}/quota")
+def account_quota(
+    user_id: str,
+    body: AccountQuotaBody,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_session),
+):
+    target = _require_tenant_account(db, user, user_id)
+    _ensure_user_quota_table(db)
+    quota = db.get(UserQuota, (user.tenant_id, target.id))
+    if not quota:
+        quota = UserQuota(tenant_id=user.tenant_id, user_id=target.id)
+    quota.monthly_token_limit = body.monthly_token_limit
+    quota.updated_at = time.time()
+    db.add(quota)
+    db.commit()
+    return {
+        "ok": True,
+        "token_limit": quota.monthly_token_limit,
+        "used_tokens": monthly_token_usage(db, user.tenant_id, target.id),
+    }
+
+
+@router.post("/accounts/{user_id}/reset-password")
+def account_reset_password(
+    user_id: str,
+    body: AccountResetPasswordBody,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_session),
+):
+    target = _require_tenant_account(db, user, user_id)
+    password = body.password.strip()
+    if not password:
+        raise HTTPException(422, "密码不能为空")
+    target.password_hash = hash_password(password)
+    from datetime import datetime as _dt
+    target.updated_at = _dt.utcnow()
+    db.add(target)
+    db.commit()
+    return {"ok": True}
 
 
 def sync_skills(root, tenant, db, *, commit=True):

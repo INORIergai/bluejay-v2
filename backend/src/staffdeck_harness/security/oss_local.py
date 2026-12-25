@@ -124,6 +124,9 @@ class LocalPep(PepPort):
             if owner == ctx.principal_id:
                 return Decision.allow("agent owner", source="OSS_LOCAL")
             return Decision.deny("only the creator or administrator can manage this staff", source="OSS_LOCAL")
+        hidden = set(_attr(resource, "hidden_user_ids", ()) or ())
+        if not ctx.is_admin and ctx.principal_id in hidden:
+            return Decision.deny("agent hidden for this user", source="OSS_LOCAL")
         if ctx.is_admin or is_overall or owner == ctx.principal_id or published:
             return Decision.allow("agent visible", source="OSS_LOCAL")
         # Explicit shares (agent_shares) are projected as a set of user ids.

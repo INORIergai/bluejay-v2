@@ -16,6 +16,7 @@ export enum EnterpriseRoute {
   Tools = '/enterprise/tools',
   Accounts = '/enterprise/accounts',
   Models = '/enterprise/models',
+  DifyApps = '/enterprise/dify-apps',
   RuntimeSettings = '/enterprise/runtime-settings',
   Admin = '/admin',
 }
