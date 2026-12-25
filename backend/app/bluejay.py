@@ -762,7 +762,13 @@ def dify_config(tenant, owner, agent_id=""):
         key = decrypt_secret(app.encrypted)
         mode = (employee.metadata_json or {}).get("dify_mode") or app.mode or "Chatflow"
         selected_agent = app.agent_id
-    identity = hashlib.sha256(json.dumps([tenant, owner]).encode()).hexdigest()
+        owner_row = db.get(User, owner)
+        owner_username = (getattr(owner_row, "username", "") or "").strip() if owner_row else ""
+    identity = (
+        f"bluejay-{owner_username}"
+        if owner_username
+        else hashlib.sha256(json.dumps([tenant, owner]).encode()).hexdigest()
+    )
     scope = hashlib.sha256(
         json.dumps([identity, selected_agent, url, key, mode]).encode()
     ).hexdigest()
@@ -866,45 +872,60 @@ def dify(tenant, owner, body, extra=None, agent_id=""):
         payload["files"] = [file]
         if mode == "Workflow":
             payload["inputs"].setdefault("file", file)
-    with httpx.stream(
-        "POST",
-        url + route,
-        headers={"Authorization": f"Bearer {key}"},
-        json=payload,
-        timeout=90,
-        **dify_client_options(),
-    ) as response:
-        if response.status_code >= 400:
-            raise ValueError(_dify_error_message(url, key, response.status_code, response.read()))
-        for line in response.iter_lines():
-            if not line.startswith("data:"):
-                continue
-            data = json.loads(line[5:])
-            event = data.get("event")
-            if extra is not None and data.get("conversation_id"):
-                extra["conversation"] = seal(scope, "conversation", data["conversation_id"])
-            if event in ("message", "agent_message"):
-                yield data.get("answer", "")
-            elif event == "message_file" and extra is not None and data.get("url"):
-                extra.setdefault("files", []).append(seal(scope, "download", data["url"]))
-            elif event == "workflow_finished" and mode == "Workflow":
-                result = data.get("data") or {}
-                if result.get("status") != "succeeded":
-                    raise ValueError("Workflow failed")
-                outputs = result.get("outputs", {})
-                yield json.dumps(_workflow_output(outputs, scope, extra), ensure_ascii=False)
-                return
-            elif event == "message_end":
-                if extra is not None:
-                    usage = (data.get("metadata") or {}).get("usage")
-                    if isinstance(usage, dict) and any(
-                        k in usage for k in ("prompt_tokens", "completion_tokens", "total_tokens")
-                    ):
-                        extra["usage"] = usage
-                return
-            elif event == "error":
-                raise ValueError(f"Dify 执行失败：{data.get('message') or '请稍后重试'}")
-    raise ValueError("Incomplete Dify stream")
+    for attempt in range(2):
+        with httpx.stream(
+            "POST",
+            url + route,
+            headers={"Authorization": f"Bearer {key}"},
+            json=payload,
+            timeout=90,
+            **dify_client_options(),
+        ) as response:
+            if response.status_code >= 400:
+                raw = response.read()
+                if (
+                    attempt == 0
+                    and payload.get("conversation_id")
+                    and (
+                        response.status_code == 404
+                        or b"Conversation Not Exists" in raw
+                    )
+                ):
+                    # The Dify end-user identifier may have changed (for example
+                    # from a hash to bluejay-<username>); start a new conversation
+                    # instead of failing the turn.
+                    payload.pop("conversation_id", None)
+                    continue
+                raise ValueError(_dify_error_message(url, key, response.status_code, raw))
+            for line in response.iter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = json.loads(line[5:])
+                event = data.get("event")
+                if extra is not None and data.get("conversation_id"):
+                    extra["conversation"] = seal(scope, "conversation", data["conversation_id"])
+                if event in ("message", "agent_message"):
+                    yield data.get("answer", "")
+                elif event == "message_file" and extra is not None and data.get("url"):
+                    extra.setdefault("files", []).append(seal(scope, "download", data["url"]))
+                elif event == "workflow_finished" and mode == "Workflow":
+                    result = data.get("data") or {}
+                    if result.get("status") != "succeeded":
+                        raise ValueError("Workflow failed")
+                    outputs = result.get("outputs", {})
+                    yield json.dumps(_workflow_output(outputs, scope, extra), ensure_ascii=False)
+                    return
+                elif event == "message_end":
+                    if extra is not None:
+                        usage = (data.get("metadata") or {}).get("usage")
+                        if isinstance(usage, dict) and any(
+                            k in usage for k in ("prompt_tokens", "completion_tokens", "total_tokens")
+                        ):
+                            extra["usage"] = usage
+                    return
+                elif event == "error":
+                    raise ValueError(f"Dify 执行失败：{data.get('message') or '请稍后重试'}")
+            raise ValueError("Incomplete Dify stream")
 
 
 @router.post("/dify/upload")
