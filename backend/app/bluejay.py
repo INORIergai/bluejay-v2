@@ -538,7 +538,12 @@ def dify_config(tenant, owner, aid="", *, charge=False):
 
 
 def seal(scope, kind, value):
-    return encrypt_secret(json.dumps([scope, kind, int(time.time()) + 3600, value]))
+    ttl = 3600
+    if kind == "conversation":
+        configured = os.getenv("BLUEJAY_DIFY_CONVERSATION_TTL", "")
+        if re.fullmatch(r"[0-9]{1,7}", configured) and 1 <= int(configured) <= 30 * 86400:
+            ttl = int(configured)
+    return encrypt_secret(json.dumps([scope, kind, int(time.time()) + ttl, value]))
 
 
 def unseal(scope, kind, value):
@@ -751,9 +756,7 @@ def chat(body: DifyInput, user: User = Depends(get_current_user)):
         except HTTPException as exc:
             yield json.dumps({"error":str(exc.detail)}) + "\n"
         except httpx.HTTPStatusError as exc:
-            status=exc.response.status_code
-            reason={401:"应用服务鉴权失败",403:"应用服务拒绝访问",400:"请检查表单输入",404:"远端会话或应用不存在，请核对后新建会话"}.get(status,"应用服务异常，结果未知，请先核对运行记录")
-            yield json.dumps({"error":reason})+"\n"
+            yield json.dumps({"error": applications.failure_message(exc)}) + "\n"
         except (ValueError,TypeError,httpx.HTTPError):
             yield '{"error":"响应中断或票据无效，请核对运行记录后再试"}\n'
 

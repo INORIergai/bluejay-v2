@@ -26,6 +26,11 @@ jobs:
         run: npm --prefix frontend-enterprise test -- src/pages/chat/useChatSession.teamScope.test.tsx
       - name: Check personal twin creation and Feishu authorization
         run: npm --prefix frontend-enterprise test -- src/App.test.tsx src/components/PersonalTwinLearning.test.tsx src/components/TwinFeishuConnection.test.tsx
+      - name: Generate an ephemeral key for isolated test databases
+        run: |
+          key=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
+          echo "::add-mask::$key"
+          echo "APP_SECRET=$key" >> "$GITHUB_ENV"
       - name: Check CLI, defaults, permissions and persistence
         env:
           ULTRARAG_DOTENV: /dev/null
@@ -58,7 +63,7 @@ jobs:
       - name: Checkout the last desktop release for upgrade acceptance
         uses: actions/checkout@v7
         with:
-          ref: v0.5.6
+          ref: 7adc7c84f61bd6cca13ff0380a811cbb3ae3c544 # StaffDeck v0.5.6, inherited without its tag
           path: .legacy-checkout
       - name: Verify real old-schema upgrade
         run: backend/.venv/bin/python scripts/verify_oss_upgrade.py --legacy-root .legacy-checkout
