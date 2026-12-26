@@ -34,6 +34,24 @@ def test_packaging_smoke_checks_lark_sdk_metadata_and_modules(monkeypatch, capsy
     assert "lark-channel-sdk==1.2.0" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("existing", [None, "existing"])
+def test_packaging_smoke_key_is_process_local_even_on_failure(monkeypatch, existing):
+    env = desktop_launcher.os.environ
+    if existing is None:
+        monkeypatch.delenv("APP_SECRET", raising=False)
+    else:
+        monkeypatch.setenv("APP_SECRET", existing)
+
+    def fail():
+        assert len(env["APP_SECRET"]) >= 32
+        raise RuntimeError("import failed")
+
+    monkeypatch.setattr(desktop_launcher, "_run_packaging_smoke", fail)
+    with pytest.raises(RuntimeError, match="import failed"):
+        desktop_launcher.main(["--packaging-smoke"])
+    assert env.get("APP_SECRET") == existing
+
+
 def test_packaging_smoke_rejects_wrong_lark_sdk_version(monkeypatch) -> None:
     monkeypatch.setattr(desktop_launcher.importlib_metadata, "version", lambda name: "1.2.1")
 
