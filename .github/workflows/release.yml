@@ -201,7 +201,9 @@ jobs:
           $env:ULTRARAG_PORT_RANGE_END = "5178"
           $env:ULTRARAG_DATA_DIR = $dataDir
           $env:STAFFDECK_HEADLESS = "1"
-          $p = Start-Process -FilePath "packaging/out/staffdeck/staffdeck.exe" -PassThru
+          $p = Start-Process -FilePath "packaging/out/staffdeck/staffdeck.exe" -WindowStyle Hidden -PassThru -Environment @{
+            STAFFDECK_INITIAL_ADMIN_PASSWORD = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+          }
           try {
             $health = $null
             for ($i = 0; $i -lt 90; $i++) {
