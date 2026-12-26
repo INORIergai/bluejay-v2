@@ -6,6 +6,7 @@ import ipaddress
 import json
 import logging
 import os
+import secrets
 import socket
 import sys
 import tempfile
@@ -1055,7 +1056,16 @@ def main(argv: list[str] | None = None) -> int:
 
         return cli_main(raw_args[1:])
     if raw_args == ["--packaging-smoke"]:
-        return _run_packaging_smoke()
+        # Import checks run before distribution bootstrap, without an installation.
+        previous = os.environ.get("APP_SECRET")
+        os.environ["APP_SECRET"] = secrets.token_urlsafe(48)
+        try:
+            return _run_packaging_smoke()
+        finally:
+            if previous is None:
+                os.environ.pop("APP_SECRET", None)
+            else:
+                os.environ["APP_SECRET"] = previous
     if raw_args and raw_args[0] == "setup":
         return _setup_network(raw_args[1:])
     cli_commands = {"chat", "--chat", "auth", "--auth", "login", "logout", "status",

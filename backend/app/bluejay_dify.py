@@ -300,6 +300,23 @@ def form(aid: str, user: User = actor, db: Session = session):
     return parameters(a.endpoint, key)
 
 
+def failure_message(exc):
+    """Never forward upstream response bodies, request headers or internal URLs."""
+    if isinstance(exc, HTTPException):
+        return str(exc.detail)
+    if isinstance(exc, httpx.HTTPStatusError):
+        messages = {
+            400: "请检查表单输入，确认已填写必填项。",
+            401: "应用服务鉴权失败，请联系管理员。",
+            403: "应用服务拒绝访问，请联系管理员核对授权。",
+            404: "远端会话或应用不存在，请核对应用后新建会话。",
+            429: "应用服务已限流，请稍后核对运行记录。",
+        }
+        if exc.response.status_code in messages:
+            return messages[exc.response.status_code]
+    return "应用响应未确认，请核对运行记录，避免重复提交。"
+
+
 def parameters(endpoint, key):
     try:
         response = httpx.get(
@@ -606,11 +623,7 @@ def handle(loop, request):
         turn.status = "unknown"
         db.add(turn)
         db.commit()
-        reason = (
-            str(exc.detail)
-            if isinstance(exc, HTTPException)
-            else "应用响应未确认，请核对运行记录，避免重复提交。"
-        )
+        reason = failure_message(exc)
         return ChatTurnResponse(
             reply=reason,
             session_id=sid,

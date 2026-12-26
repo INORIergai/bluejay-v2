@@ -112,6 +112,22 @@ def test_routing_scope_and_revoke(setup, monkeypatch):
         bj.dify_config("t", "v", b)
 
 
+@pytest.mark.parametrize("setting, seconds", [
+    ("", 3600), ("7200", 7200), ("2592000", 2592000), ("2592001", 3600),
+    ("invalid", 3600), ("0", 3600), ("-1", 3600),
+])
+def test_conversation_lifetime_does_not_extend_file_tickets(setup, monkeypatch, setting, seconds):
+    monkeypatch.setenv("BLUEJAY_DIFY_CONVERSATION_TTL", setting)
+    monkeypatch.setattr(bj.time, "time", lambda: 1700000000)
+    for kind in ("conversation", "upload", "download"):
+        ticket = bj.seal("owner", kind, "value")
+        expiry = json.loads(bj.decrypt_secret(ticket))[2]
+        assert expiry == 1700000000 + (seconds if kind == "conversation" else 3600)
+        with pytest.raises(HTTPException) as denied:
+            bj.unseal("other", kind, ticket)
+        assert denied.value.status_code == 403
+
+
 def test_stream_usage_and_expiry(setup, monkeypatch):
     db, admin, u, v, a, b, body = setup
     monkeypatch.setattr(di, "parameters", lambda *_: [])
@@ -209,6 +225,11 @@ def test_regular_chat_and_stream_on_two_servers(setup):
         def do_POST(self):
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             hits.append((self.server.server_port, data))
+            if data["query"].startswith("status-"):
+                self.send_response(int(data["query"].split("-")[1]))
+                self.end_headers()
+                self.wfile.write(b"private upstream error")
+                return
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
@@ -254,6 +275,14 @@ def test_regular_chat_and_stream_on_two_servers(setup):
         list(bj.dify("t", "u", bj.DifyInput(agent_id=a, query="所有", inputs={"vendor":"甲"})))
         assert [i[0] for i in hits] == [servers[1].server_port] * 2 + [servers[0].server_port]
         assert len(list_chat_messages(first.session_id, "t", u, db)) == 4
+        for status, expected in [(400, "必填项"), (401, "鉴权"), (403, "授权"),
+                                 (404, "新建会话"), (429, "限流"), (500, "避免重复提交")]:
+            req.message = req.client_turn_id = f"status-{status}"
+            before = len(hits)
+            failed = chat_turn(req, current_user=u, db=db)
+            assert failed.runtime_error_code == "DIFY_FAILED"
+            assert expected in failed.reply and "private" not in failed.reply
+            assert len(hits) == before + 1 and hits[-1][1]["conversation_id"] == "c1"
         u.department = "HR"
         db.add(u)
         db.commit()

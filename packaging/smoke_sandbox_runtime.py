@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import sqlite3
 import sys
 import tempfile
@@ -47,6 +48,8 @@ def main() -> int:
             connection.execute("INSERT INTO secret VALUES ('must-not-leak')")
             connection.commit()
         os.environ.pop("DATABASE_URL", None)
+        os.environ["ULTRARAG_DOTENV"] = os.devnull
+        os.environ["APP_SECRET"] = secrets.token_urlsafe(48)
         os.environ["ULTRARAG_DATA_DIR"] = str(data_root)
 
         from app import paths

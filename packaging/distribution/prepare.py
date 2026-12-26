@@ -73,18 +73,32 @@ def prepare(*, backend=True, cli_link=True):
             run([*pm, 'install', '--frozen-lockfile', '--ignore-scripts'], directory, env)
             run([*pm, 'exec', 'tsc', '-b'], directory, env)
             run([*pm, 'exec', 'vite', 'build', '--base=/'], directory, env)
-    engine = ROOT / 'harness-engine'
-    pm = package_manager(engine)
-    run([*pm, 'install', '--frozen-lockfile'] if pm[-1] != 'npm' else [*pm, 'ci', '--no-audit'], engine, env)
-    # Build every runtime project with its normal strict TypeScript checks.
-    # The upstream root aggregate also checks its development website/tests;
-    # these do not emit runtime files and are not part of a customer package.
-    for face in ('host', 'client'):
-        project = f'tsconfig.distribution-{face}.json'
-        run(['node', ROOT / 'packaging/distribution/make-solution-tsconfig.mjs',
-             f'tsconfig.{face}.json', project], engine, env)
-        run(['node', '--max-old-space-size=4096', engine / 'node_modules/typescript/bin/tsc', '-b', project], engine, env)
-        run([*pm, 'exec', 'tsdown', f'--env.DSH_BUILD_FACE={face}'], engine, env)
+    archive = os.environ.get("BLUEJAY_DSH_ARCHIVE")
+    if archive:
+        # Production builds always use a new staging directory. Never replace RC7 sources.
+        engine = ROOT / 'harness-engine'
+        if engine.exists():
+            raise RuntimeError('Build the Linux distribution in a fresh staging directory')
+        vendor = ROOT / 'backend/vendor/harness-v3'
+        source = ROOT / 'dsh-build'
+        run([sys.executable, vendor / 'candidate.py', source, '--archive', Path(archive).resolve(),
+             *(['--offline'] if os.getenv('BLUEJAY_DSH_OFFLINE') == '1' else [])])
+        run([sys.executable, vendor / 'runtime.py', source, engine])
+    else:
+        # The historical in-tree checkout is for RC7 comparison only.
+        engine = ROOT / 'harness-engine'
+        run([sys.executable, ROOT / 'backend/vendor/harness-v3/check-version.py', engine])
+        pm = package_manager(engine)
+        run([*pm, 'install', '--frozen-lockfile'] if pm[-1] != 'npm' else [*pm, 'ci', '--no-audit'], engine, env)
+        # Build every runtime project with its normal strict TypeScript checks.
+        # The upstream root aggregate also checks its development website/tests;
+        # these do not emit runtime files and are not part of a customer package.
+        for face in ('host', 'client'):
+            project = f'tsconfig.distribution-{face}.json'
+            run(['node', ROOT / 'packaging/distribution/make-solution-tsconfig.mjs',
+                 f'tsconfig.{face}.json', project], engine, env)
+            run(['node', '--max-old-space-size=4096', engine / 'node_modules/typescript/bin/tsc', '-b', project], engine, env)
+            run([*pm, 'exec', 'tsdown', f'--env.DSH_BUILD_FACE={face}'], engine, env)
     if not (engine / 'apps/cli/lib/bin.js').is_file():
         raise RuntimeError('Harness v3 build did not produce apps/cli/lib/bin.js')
     if backend:

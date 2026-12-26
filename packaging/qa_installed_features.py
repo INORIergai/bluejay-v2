@@ -2,6 +2,7 @@
 
 import base64
 import json
+import secrets
 import threading
 import time
 import urllib.error
@@ -77,7 +78,7 @@ class ModelFixture(BaseHTTPRequestHandler):
         self.wfile.write(b"data: [DONE]\n\n")
 
 
-def exercise_features(base):
+def exercise_features(base, initial_password):
     """Create the twin as an ordinary user, ingest material and verify cited chat."""
 
     def api(path, *, token=None, body=None, allowed=(200,)):
@@ -106,8 +107,8 @@ def exercise_features(base):
             "tenant_id": TENANT, "username": username, "password": password,
         })
 
-    password = "Local-QA-only-8561"
-    admin = login("admin", "admin")
+    password = secrets.token_urlsafe(32)
+    admin = login("admin", initial_password)
     if admin.get("password_change_required"):
         api("/api/auth/temporary-password/confirm", body={
             "token": admin["password_change_token"], "new_password": password,

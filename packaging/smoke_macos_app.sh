@@ -58,6 +58,7 @@ fi
 
 echo "==> Smoke-testing packaged macOS app ($(uname -m))"
 env \
+  STAFFDECK_INITIAL_ADMIN_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" \
   STAFFDECK_HEADLESS=1 \
   ULTRARAG_DATA_DIR="$DATA_DIR" \
   ULTRARAG_PORT="$PORT" \

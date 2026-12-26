@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import secrets
 import socket
 import subprocess
 import tempfile
@@ -34,10 +35,14 @@ def main():
                 env.pop(key, None)
             env.update(ULTRARAG_DOTENV=os.devnull, HARNESS_V3_ENABLED='true',
                        HARNESS_V3_FALLBACK_TO_V2='false')
+        initial_password = secrets.token_urlsafe(32)
         with (data/'launcher.log').open('w') as log:
             def start_server(executable=None):
                 print('OSS smoke: starting server', flush=True)
-                child = subprocess.Popen([str((executable or args.server).resolve()), 'serve'], env=env,
+                server_env = env.copy()
+                if not (data/'.installation-seed').exists():
+                    server_env['STAFFDECK_INITIAL_ADMIN_PASSWORD'] = initial_password
+                child = subprocess.Popen([str((executable or args.server).resolve()), 'serve'], env=server_env,
                                          stdout=log, stderr=subprocess.STDOUT)
                 deadline = time.monotonic() + 300
                 while time.monotonic() < deadline:
@@ -66,7 +71,7 @@ def main():
                 print('OSS smoke: CLI help', flush=True)
                 subprocess.run([cli,'--help'],env=env,check=True,stdout=subprocess.DEVNULL,timeout=90)
                 print('OSS smoke: CLI login', flush=True)
-                subprocess.run([cli,'login','--password-stdin'],input='admin\n',text=True,env=env,check=True,timeout=90)
+                subprocess.run([cli,'login','--password-stdin'],input=initial_password+'\n',text=True,env=env,check=True,timeout=90)
                 print('OSS smoke: CLI employee list', flush=True)
                 out = subprocess.check_output([cli,'agent','list'],env=env,text=True,encoding='utf-8',timeout=90)
                 for name in ('IT','人事','行政','财务','法务'):assert name in out,name
@@ -83,7 +88,7 @@ def main():
                 print('OSS login, defaults, restart persistence and CLI acceptance passed.',flush=True)
                 if args.qa_features:
                     from qa_installed_features import exercise_features
-                    exercise_features(env['STAFFDECK_BASE_URL'])
+                    exercise_features(env['STAFFDECK_BASE_URL'], initial_password)
             except Exception:
                 log.flush()
                 # Do not print settings, installation secrets or profile credentials.

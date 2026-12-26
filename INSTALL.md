@@ -1,5 +1,7 @@
 # Bluejay v2 安装与升级
 
+**RC8 部署请使用同批预发布附件内的 INSTALL.md、SHA256SUMS 和 Compose 文件。** 源码参考 [RC8 验收说明](RC8-ACCEPTANCE.md) 和 [版本与迁移记录](UPSTREAM.md)。下文仅供 RC5 历史环境查阅，勿混用镜像标签或覆盖现有卷。
+
 本版 Web 服务使用 Linux amd64。离线部署在发布附件所在目录执行 `docker load -i bluejay-v2.tar`，配合本版 compose.yaml 使用。Windows 客户端另见 desktop/README.md。桌面端连接同一服务，岗位与技能由服务端加载。请先备份数据卷，保留原项目名、卷、密钥和管理员设置。
 
 ## RC5 更新
