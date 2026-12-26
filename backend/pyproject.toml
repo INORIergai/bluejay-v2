@@ -69,6 +69,7 @@ where = [".", "src"]
 include = ["app*", "mock_servers*", "staffdeck_harness*", "staffdeck*"]
 
 [tool.setuptools.package-data]
+"staffdeck_harness.bridge" = ["loopback.cjs"]
 staffdeck = ["py.typed", "skills/staffdeck-cli/SKILL.md"]
 app = ["db/seed_fixtures/*.json", "official_skills/*/*.md", "official_skills/*/*.txt"]
 

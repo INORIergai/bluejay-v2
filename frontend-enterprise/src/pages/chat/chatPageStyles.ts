@@ -33,7 +33,7 @@ export const CHAT_HEADER_ACTIONS_CLASS = 'flex shrink-0 items-center gap-[6px]';
 // ---------------------------------------------------------------------------
 export const CHAT_MESSAGES_CLASS =
   'min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-[24px] pt-[22px] pb-[62px]';
-export const CHAT_MESSAGE_STACK_CLASS = 'mx-auto flex min-w-0 w-full max-w-[820px] flex-col gap-[20px]';
+export const CHAT_MESSAGE_STACK_CLASS = 'mx-auto flex min-w-0 w-full max-w-[min(92%,1720px)] flex-col gap-[20px]';
 
 export const CHAT_MESSAGE_ITEM_CLASS = 'flex min-w-0 w-full flex-col';
 export const CHAT_QUEUED_MESSAGE_ITEM_CLASS = 'order-last';
@@ -226,7 +226,7 @@ export const CHAT_EMPTY_STAT_CELL_CLASS =
 // Composer
 // ---------------------------------------------------------------------------
 export const CHAT_INPUT_SHELL_CLASS = 'shrink-0 px-[24px] pb-[20px] pt-[6px]';
-export const CHAT_COMPOSER_STAGE_CLASS = 'relative mx-auto w-full max-w-[820px]';
+export const CHAT_COMPOSER_STAGE_CLASS = 'relative mx-auto w-full max-w-[min(92%,1720px)]';
 export const CHAT_COMPOSER_AVATAR_CLASS =
   'absolute bottom-full left-[16px] z-10 mb-[2px] size-[44px] shrink-0 overflow-hidden';
 export const CHAT_COMPOSER_FORM_CLASS =
@@ -336,4 +336,4 @@ export const CHAT_CITATION_DETAIL_GRID_CLASS =
 export const CHAT_CITATION_DETAIL_NOTE_CLASS = 'text-[12px] leading-[1.6] text-[#858b9c]';
 
 export const CHAT_DEBUG_PANEL_CLASS =
-  'mx-auto mt-[16px] max-w-[820px] overflow-auto rounded-[10px] bg-[#1e1e1e] p-[12px] text-[12px] text-[#d4d4d4]';
+  'mx-auto mt-[16px] max-w-[min(92%,1720px)] overflow-auto rounded-[10px] bg-[#1e1e1e] p-[12px] text-[12px] text-[#d4d4d4]';

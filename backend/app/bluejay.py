@@ -12,6 +12,7 @@ from typing import Literal
 from uuid import uuid4
 
 import httpx
+from app.bluejay_trust import verify as internal_verify
 import yaml
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -24,7 +25,12 @@ from app.db.models import AgentProfile, GeneralSkill, User
 from app.security.auth import get_current_user
 from app.security.encryption import encrypt_secret, decrypt_secret
 
+from app import bluejay_accounts as accounts, bluejay_dify as applications, bluejay_adapter
+
 router = APIRouter(prefix="/api/bluejay")
+router.include_router(accounts.router)
+router.include_router(applications.router)
+router.include_router(bluejay_adapter.router)
 log = logging.getLogger(__name__)
 
 
@@ -315,6 +321,132 @@ class DifyBinding(SQLModel, table=True):
     encrypted: str
 
 
+class DifyApp(SQLModel, table=True):
+    """Compatible with the six-column field patch. Employee status stays authoritative."""
+
+    agent_id: str = Column(primary_key=True)
+    tenant: str = Column(index=True)
+    name: str
+    endpoint: str
+    encrypted: str
+    mode: str = "Chatflow"
+
+
+def _legacy_problem(db, binding, employee, current, *, allow_inactive=False):
+    from app.bluejay_catalog import CatalogApp
+
+    if not employee or employee.tenant_id != binding.tenant:
+        return "员工缺失或租户不匹配，请核对原绑定"
+    if employee.status != "active" and not (allow_inactive and employee.status == "inactive"):
+        return "员工已停用，保留原记录"
+    if (employee.metadata_json or {}).get("runtime") != "dify":
+        return "员工类型不匹配，请核对原绑定"
+    if db.exec(select(CatalogApp.id).where(
+        CatalogApp.tenant == binding.tenant, CatalogApp.employee == employee.id
+    )).first():
+        return "员工已关联受管应用，请核对归属"
+    if current and current.tenant != binding.tenant:
+        return "应用归属冲突，请核对原绑定"
+    try:
+        key = decrypt_secret(binding.encrypted)
+        if not key:
+            return "原绑定缺少凭据"
+        if current and (
+            current.endpoint != binding.endpoint
+            or current.mode != employee.metadata_json.get("dify_mode", "Chatflow")
+            or decrypt_secret(current.encrypted) != key
+        ):
+            return "旧绑定与现场应用不一致，请核对地址、模式和凭据"
+    except ValueError:
+        return "凭据无法解密，请核对部署密钥"
+    return ""
+
+
+def migrate_legacy_dify(db):
+    """Insert missing bindings only. Never update a field application on restart."""
+    from sqlalchemy.exc import IntegrityError
+
+    problems = {}
+    for binding in db.exec(select(DifyBinding)).all():
+        employee = db.get(AgentProfile, binding.agent_id)
+        current = db.get(DifyApp, binding.agent_id)
+        reason = _legacy_problem(db, binding, employee, current)
+        if reason:
+            problems[binding.tenant] = reason
+        elif current is None:
+            try:
+                with db.begin_nested():
+                    db.add(DifyApp(
+                        tenant=binding.tenant, agent_id=employee.id, name=employee.name,
+                        mode=employee.metadata_json.get("dify_mode", "Chatflow"),
+                        endpoint=binding.endpoint, encrypted=binding.encrypted,
+                    ))
+                    db.flush()
+            except IntegrityError:
+                if db.get(DifyApp, binding.agent_id) is None:
+                    raise
+                problems[binding.tenant] = "应用已被其他进程创建，请重新核对"
+    return problems
+
+
+@router.get("/catalog/admin/dify-inventory")
+def dify_inventory(user: User = Depends(get_current_user), db: Session = Depends(get_session)):
+    if user.role != "admin":
+        raise HTTPException(403, "Administrator required")
+    legacy = db.get(DifyBinding, user.tenant_id)
+    issue = ""
+    if legacy:
+        issue = _legacy_problem(db, legacy, db.get(AgentProfile, legacy.agent_id),
+                                db.get(DifyApp, legacy.agent_id))
+    apps = []
+    for app in db.exec(select(DifyApp).where(DifyApp.tenant == user.tenant_id).order_by(DifyApp.agent_id)):
+        employee = db.get(AgentProfile, app.agent_id)
+        matched = bool(employee and employee.tenant_id == user.tenant_id
+                       and (employee.metadata_json or {}).get("runtime") == "dify")
+        apps.append({
+            "agent_id": app.agent_id, "name": app.name, "mode": app.mode,
+            "employee_status": employee.status if matched else "unmatched",
+            "legacy": bool(legacy and legacy.agent_id == app.agent_id),
+        })
+    return {"apps": apps, "migration_issue": issue}
+
+
+class DifyConflictBackup(SQLModel, table=True):
+    id: str = Column(primary_key=True, default_factory=lambda: uuid4().hex)
+    tenant: str
+    agent_id: str
+    actor: str
+    created: float = Column(default_factory=time.time)
+    encrypted: str
+
+
+@router.post("/catalog/admin/dify-inventory/{aid}/use-field")
+def resolve_dify_conflict(aid: str, user: User = Depends(get_current_user), db: Session = Depends(get_session)):
+    from app.bluejay_catalog import audit
+    if user.role != "admin":
+        raise HTTPException(403, "仅管理员可核对绑定")
+    old = db.get(DifyBinding, user.tenant_id)
+    app = db.get(DifyApp, aid)
+    row = db.get(AgentProfile, aid)
+    if not old or old.agent_id != aid or not app or app.tenant != user.tenant_id:
+        raise HTTPException(404, "未找到同租户绑定")
+    problem = _legacy_problem(db, old, row, app, allow_inactive=True)
+    if not problem.startswith("旧绑定与现场应用不一致"):
+        raise HTTPException(409, problem or "绑定已经一致")
+    if not decrypt_secret(app.encrypted) or app.mode not in ("Workflow","Completion","Chatflow","Chatbot","Agent"):
+        raise HTTPException(409,"现场应用配置不完整")
+    _validate_dify_endpoint(app.endpoint)
+    backup = DifyConflictBackup(tenant=user.tenant_id, actor=user.id, agent_id=aid,
+        encrypted=encrypt_secret(json.dumps([old.endpoint,old.encrypted,row.metadata_json.get("dify_mode","Chatflow")])))
+    db.add(backup)
+    old.endpoint, old.encrypted = app.endpoint, app.encrypted
+    row.metadata_json = {**row.metadata_json,"dify_mode":app.mode}
+    db.add_all([old,row])
+    audit(db,user,aid,"use-field:"+backup.id)
+    db.commit()
+    return {"ok":True}
+
+
 class DifySettings(BaseModel):
     mode: Literal["Chatflow", "Chatbot", "Agent", "Workflow", "Completion"] = "Chatflow"
     endpoint: str
@@ -325,11 +457,15 @@ class DifySettings(BaseModel):
 def configure_dify(
     body: DifySettings, user: User = Depends(get_current_user), db: Session = Depends(get_session)
 ):
-    from urllib.parse import urlsplit
-
     if user.role != "admin":
         raise HTTPException(403, "Administrator required")
-    url = urlsplit(body.endpoint)
+    _validate_dify_endpoint(body.endpoint)
+    return _save_legacy_dify(db,user,body)
+
+
+def _validate_dify_endpoint(endpoint):
+    from urllib.parse import urlsplit
+    url = urlsplit(endpoint)
     if (
         not url.hostname
         or url.username
@@ -342,7 +478,12 @@ def configure_dify(
         )
     ):
         raise HTTPException(422, "Use an HTTPS service API base URL")
+
+
+def _save_legacy_dify(db,user,body):
     binding = db.get(DifyBinding, user.tenant_id)
+    if binding and db.get(applications.Policy, binding.agent_id):
+        raise HTTPException(409, "请通过受管应用配置修改此绑定")
     if not binding:
         employee = AgentProfile(
             tenant_id=user.tenant_id,
@@ -358,37 +499,42 @@ def configure_dify(
         binding = DifyBinding(tenant=user.tenant_id, agent_id=employee.id)
     else:
         employee = db.get(AgentProfile, binding.agent_id)
-        if not employee or employee.tenant_id != user.tenant_id:
-            raise HTTPException(409, "员工不可用")
+        problem = _legacy_problem(db, binding, employee, db.get(DifyApp, binding.agent_id))
+        if problem:
+            raise HTTPException(409, problem)
     employee.description = body.mode
     employee.metadata_json = {**employee.metadata_json, "dify_mode": body.mode}
     db.add(employee)
     binding.endpoint = body.endpoint.rstrip("/")
     binding.encrypted = encrypt_secret(body.api_key)
+    current = db.get(DifyApp, employee.id)
+    if current is None:
+        current = DifyApp(tenant=user.tenant_id, agent_id=employee.id, name=employee.name)
+    current.endpoint = binding.endpoint
+    current.encrypted = binding.encrypted
+    current.mode = body.mode
+    db.add(current)
     db.add(binding)
     db.commit()
     return {"agent_id": binding.agent_id}
 
 
 class DifyInput(BaseModel):
+    agent_id: str = ""
     query: str = Field(min_length=1, max_length=32000)
     inputs: dict = Field(default_factory=dict)
     conversation: str = ""
     attachment: str = ""
 
 
-def dify_config(tenant, owner):
+def dify_config(tenant, owner, aid="", *, charge=False):
     with Session(engine) as db:
-        binding = db.get(DifyBinding, tenant)
-        employee = db.get(AgentProfile, binding.agent_id) if binding else None
-        if not employee or employee.tenant_id != tenant or employee.status != "active":
-            raise ValueError("Configure an active Dify employee")
-        url = binding.endpoint
-        key = decrypt_secret(binding.encrypted)
-        mode = employee.metadata_json.get("dify_mode", "Chatflow")
-    identity = hashlib.sha256(json.dumps([tenant, owner]).encode()).hexdigest()
-    scope = hashlib.sha256(json.dumps([identity, url, key, mode]).encode()).hexdigest()
-    return url, key, identity, mode, scope
+        user = db.get(User,owner)
+        if not user or user.tenant_id!=tenant:
+            raise HTTPException(403,"账号不可用")
+        a,key,identity,scope,policy,_ = applications.resolve(db,user,aid,charge=charge)
+        ticket = applications.delegate(user,a.agent_id,scope,policy.operation) if policy and policy.operation else None
+        return a.endpoint,key,identity,a.mode,scope,a.agent_id,ticket
 
 
 def seal(scope, kind, value):
@@ -397,7 +543,9 @@ def seal(scope, kind, value):
 
 def unseal(scope, kind, value):
     saved, purpose, expires, data = json.loads(decrypt_secret(value))
-    if saved != scope or purpose != kind or expires < time.time():
+    if saved != scope or purpose != kind:
+        raise HTTPException(403,"票据不属于当前用户、应用或授权范围")
+    if expires < time.time():
         raise ValueError("关联已过期")
     return data
 
@@ -416,8 +564,14 @@ def _workflow_output(value, scope, extra):
 
 
 def dify(tenant, owner, body, extra=None):
-    url, key, identity, mode, scope = dify_config(tenant, owner)
+    url, key, identity, mode, scope, aid, token = dify_config(tenant, owner, body.agent_id,charge=True)
     payload = dict(inputs=body.inputs.copy(), response_mode="streaming", user=identity)
+    if any(not isinstance(v,(str,int,float,bool)) for v in body.inputs.values()):
+        raise HTTPException(422,"应用参数仅接受表单值")
+    if any(k in body.inputs for k in ("bluejay_delegate","file","query")):
+        raise HTTPException(422,"不能覆盖系统输入")
+    if token:
+        payload["inputs"]["bluejay_delegate"]=token
     if mode in ("Workflow", "Completion"):
         route = "/workflows/run" if mode == "Workflow" else "/completion-messages"
         payload["inputs"].setdefault("query", body.query)
@@ -425,19 +579,53 @@ def dify(tenant, owner, body, extra=None):
         route = "/chat-messages"
         payload["query"] = body.query
         if body.conversation:
-            payload["conversation_id"] = unseal(scope, "conversation", body.conversation)
+            try:
+                payload["conversation_id"] = unseal(scope, "conversation", body.conversation)
+            except ValueError as exc:
+                if str(exc)!="关联已过期" or extra is None:
+                    raise HTTPException(422,"会话票据无效") from None
+                extra["notice"]="远端会话已过期，已新建会话，本地历史保留。"
     if body.attachment:
-        file = unseal(scope, "upload", body.attachment)
+        try:
+            file = unseal(scope, "upload", body.attachment)
+        except ValueError:
+            raise HTTPException(422, "附件票据已失效，请重新上传") from None
         payload["files"] = [file]
         if mode == "Workflow":
             payload["inputs"].setdefault("file", file)
+    applications.validate_inputs(applications.parameters(url, key), body.inputs)
+    if dify_config(tenant, owner, aid)[4] != scope:
+        raise HTTPException(403, "应用授权发生变化")
+    meter = accounts.reserve(tenant, owner, "dify", aid,bind=engine)
+    usage = {}
+    try:
+        chunks=_stream_dify(url, route, key, payload, mode, scope, extra, usage)
+        # Check the complete response: credentials, links and signed URLs may span SSE fragments.
+        pieces=[]
+        size=0
+        for chunk in chunks:
+            size+=len(chunk.encode())
+            if size>8*1024*1024:
+                raise HTTPException(413,"应用回答超过 8 MB")
+            pieces.append(chunk)
+        text="".join(pieces)
+        if (token and token in text) or key in text or dify_config(tenant,owner,aid)[4]!=scope:
+            raise HTTPException(403,"应用授权发生变化或返回了敏感内容")
+        if re.search(r"(?i)https?://|(?:^|[\s(])/files/",text):
+            raise HTTPException(422,"应用返回未登记链接，请改用文件输出")
+        yield text
+    finally:
+        accounts.settle(meter, usage, bind=engine)
+
+
+def _stream_dify(url, route, key, payload, mode, scope, extra, usage):
     with httpx.stream(
         "POST",
         url + route,
         headers={"Authorization": f"Bearer {key}"},
         json=payload,
         timeout=90,
-        trust_env=False,
+        trust_env=False, verify=internal_verify(),
     ) as response:
         response.raise_for_status()
         for line in response.iter_lines():
@@ -455,13 +643,15 @@ def dify(tenant, owner, body, extra=None):
                 result = data.get("data") or {}
                 if result.get("status") != "succeeded":
                     raise ValueError("Workflow failed")
+                usage["total_tokens"] = result.get("total_tokens")
                 outputs = result.get("outputs", {})
                 yield json.dumps(_workflow_output(outputs, scope, extra), ensure_ascii=False)
                 return
             elif event == "message_end":
+                usage.update((data.get("metadata") or {}).get("usage") or {})
                 return
             elif event == "error":
-                raise ValueError("Dify failed")
+                raise HTTPException(502,"应用报告业务错误，请检查工作流运行记录")
     raise ValueError("Incomplete Dify stream")
 
 
@@ -469,12 +659,12 @@ from fastapi import UploadFile, Response
 
 
 @router.post("/dify/upload")
-def upload(file: UploadFile, user: User = Depends(get_current_user)):
+def upload(file: UploadFile, user: User = Depends(get_current_user), agent_id: str=""):
     content = file.file.read(10 * 1024 * 1024 + 1)
     if not content or len(content) > 10 * 1024 * 1024:
         raise HTTPException(413)
     try:
-        url, key, identity, mode, scope = dify_config(user.tenant_id, user.id)
+        url, key, identity, mode, scope, _, _ = dify_config(user.tenant_id, user.id,agent_id,charge=True)
         result = (
             httpx.post(
                 url + "/files/upload",
@@ -484,7 +674,7 @@ def upload(file: UploadFile, user: User = Depends(get_current_user)):
                     "file": (Path(file.filename or "document.txt").name, content, file.content_type)
                 },
                 timeout=60,
-                trust_env=False,
+                trust_env=False, verify=internal_verify(),
             )
             .raise_for_status()
             .json()
@@ -507,6 +697,7 @@ def upload(file: UploadFile, user: User = Depends(get_current_user)):
 
 class Download(BaseModel):
     ticket: str
+    agent_id: str = ""
 
 
 @router.post("/dify/download")
@@ -514,21 +705,31 @@ def download(body: Download, user: User = Depends(get_current_user)):
     from urllib.parse import urljoin, urlsplit
 
     try:
-        url, _, _, _, scope = dify_config(user.tenant_id, user.id)
-        target = urljoin(url, unseal(scope, "download", body.ticket))
+        url, _, _, _, scope, _, _ = dify_config(user.tenant_id, user.id,body.agent_id)
+        ref = unseal(scope, "download", body.ticket)
+        if not isinstance(ref, str) or any(ord(c)<32 for c in ref) or "\\" in ref:
+            raise ValueError()
+        path = urlsplit(ref).path
+        if (ref.startswith("//") or not path.startswith("/files/") or
+                any(p in ("", ".", "..") for p in path.split("/")[2:]) or
+                not re.fullmatch(r"/files/[a-zA-Z0-9_./~-]+", path) or urlsplit(ref).fragment):
+            raise ValueError()
+        target = urljoin(url, ref)
         dest = urlsplit(target)
         base = urlsplit(url)
         if (dest.scheme, dest.netloc) != (base.scheme, base.netloc) or not dest.path.startswith(
             "/files/"
         ):
             raise ValueError()
-        with httpx.stream("GET", target, timeout=30, trust_env=False) as response:
+        with httpx.stream("GET", target, timeout=30, trust_env=False, verify=internal_verify()) as response:
             response.raise_for_status()
             content = bytearray()
             for chunk in response.iter_bytes():
                 content.extend(chunk)
                 if len(content) > 20 * 1024 * 1024:
                     raise HTTPException(413)
+            if dify_config(user.tenant_id, user.id, body.agent_id)[4] != scope:
+                raise HTTPException(403, "附件授权已变化")
             return Response(
                 bytes(content),
                 media_type="application/octet-stream",
@@ -540,14 +741,21 @@ def download(body: Download, user: User = Depends(get_current_user)):
 
 @router.post("/dify")
 def chat(body: DifyInput, user: User = Depends(get_current_user)):
+    dify_config(user.tenant_id,user.id,body.agent_id,charge=True)
     def events():
         try:
             extra = {}
             for chunk in dify(user.tenant_id, user.id, body, extra):
                 yield json.dumps({"delta": chunk}) + "\n"
             yield json.dumps({"done": True, **extra}) + "\n"
-        except (ValueError, httpx.HTTPError):
-            yield '{"error":"Dify 服务未配置、会话过期或请求未完成"}\n'
+        except HTTPException as exc:
+            yield json.dumps({"error":str(exc.detail)}) + "\n"
+        except httpx.HTTPStatusError as exc:
+            status=exc.response.status_code
+            reason={401:"应用服务鉴权失败",403:"应用服务拒绝访问",400:"请检查表单输入",404:"远端会话或应用不存在，请核对后新建会话"}.get(status,"应用服务异常，结果未知，请先核对运行记录")
+            yield json.dumps({"error":reason})+"\n"
+        except (ValueError,TypeError,httpx.HTTPError):
+            yield '{"error":"响应中断或票据无效，请核对运行记录后再试"}\n'
 
     return StreamingResponse(events(), media_type="application/x-ndjson")
 

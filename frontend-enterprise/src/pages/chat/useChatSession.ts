@@ -1,4 +1,5 @@
-import {promoteFolder} from '@/runtime';
+import {useDifyForm} from '../../DifyFields';
+import {promoteFolder, currentFolder, desktop} from '@/runtime';
 import {
   useCallback,
   useEffect,
@@ -351,6 +352,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
   const [modelConfigsRevision, setModelConfigsRevision] = useState(0);
   const modelCatalogRequest = useRef<{ controller: AbortController; valid: boolean } | null>(null);
   const [modelSetupOpen, setModelSetupOpen] = useState(false);
+  const [folderRunning,setFolderRunning] = useState('');
   const [input, setInput] = useState('');
   const [slashCommands, setSlashCommands] = useState<ChatSlashCommand[]>([]);
   const [composerAttachments, setComposerAttachments] = useState<ComposerAttachment[]>([]);
@@ -598,6 +600,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     ? teams.find((team) => team.id === currentSession.team_id) || null
     : null;
   const displayedAgent = invalidDraftAgentId || draftAgentLoading ? null : (sessionAgent || draftAgent || defaultAgent);
+  const difyForm=useDifyForm(displayedAgent?.metadata?.runtime==='dify'?displayedAgent.id:'',activeConversationId);
   const displayedProfile = displayedAgent ? employeeProfile(displayedAgent) : null;
   const emptyProfileTags = displayedAgent?.id === 'bluejay-workspace' ? ['日常对话', '办公自动化', '代码开发'] : displayedProfile?.workStyles.length
     ? displayedProfile.workStyles.slice(0, 3)
@@ -3206,6 +3209,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
         interaction_mode: resolvedInteractionMode,
         client_timezone: getClientTimeZone(),
         model_config_id: prepared.modelConfigId,
+        dify_inputs: prepared.difyInputs,
       };
       if (!startedAsDraftConversation) {
         requestBody.session_id = currentConversationId;
@@ -3358,7 +3362,12 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
       notify.warning('文件还在解析中，请稍后发送');
       return;
     }
-    if (!ensureModelAvailable()) return;
+    if (difyForm.id) {
+      if (difyForm.error) {notify.warning(difyForm.error);return;}
+      if (readyComposerAttachments.length || computerUse || resolvedInteractionMode!=='normal'){
+        notify.warning('请使用普通对话，附件请在应用员工面板上传。');return;
+      }
+    } else if (!ensureModelAvailable()) return;
     const currentConversationId = activeConversationId;
     const pendingHandoff = handoffs.find((handoff) => (
       handoff.session_id === currentConversationId && handoff.status === 'pending'
@@ -3398,7 +3407,37 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
       notify.warning('该任务没有绑定数字员工，请新建任务后再发送');
       return;
     }
+    if(difyForm.id && sessionAgentId!==difyForm.id){notify.warning('应用已切换，请刷新后重试');return;}
+    const folder = currentFolder(currentConversationId);
+    if (folder && (folder.read === 'ask' || folder.read === 'session')) {
+      if (!desktop || folderRunning || currentSessionRunning || activeSession?.team_id ||
+          activeSession?.is_scheduled || readyComposerAttachments.length || computerUse ||
+          resolvedInteractionMode !== 'normal' || difyForm.id || getStreamSlot(currentConversationId).loading ||
+          queuedTurnsRef.current.some((row)=>row.conversationId===currentConversationId)) {
+        notify.warning('当前模式无法使用本机目录，请等待任务完成或移除目录授权。');
+        return;
+      }
+      setFolderRunning(folder.id);
+      try {
+        const result = await desktop.runFolder(folder.id, {
+          ordinary:true, prompt:input.trim(), agent:sessionAgentId, model:selectedModelConfig?.id,
+        });
+        if (currentFolder(currentConversationId) !== folder) return;
+        promoteFolder(currentConversationId, result.sid);
+        void loadSessions();
+        if (lastActiveConversationIdRef.current === currentConversationId) {
+          setInput(value=>value===input?'':value);
+          if (result.sid === currentConversationId) void loadMessages(result.sid);
+          else navigate(chatSessionPath(result.sid));
+        }
+        notify.success(result.file ? (result.reason?'降级保存（'+result.reason+'）：':'已保存到 ')+result.file : '只读任务完成，未写入文件');
+      } catch(error) {
+        notify.error(String(error).split('Error: ').pop() || '目录任务失败，请核对后重试');
+      } finally { setFolderRunning(''); }
+      return;
+    }
     const prepared: PreparedChatTurn = {
+      difyInputs:difyForm.id?difyForm.inputs:undefined,
       queueId: `queue_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       conversationId: currentConversationId,
       agentId: sessionAgentId,
@@ -3425,6 +3464,9 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
       notify.warning('请等当前任务完成后再操作电脑');
       return;
     }
+    if (difyForm.id && (stream.loading || currentSessionRunning || sessionReportsRunning || hasQueuedTurnForConversation)) {
+      notify.warning('请等待当前应用响应后再发送');return;
+    }
     setInput('');
     setComposerAttachments([]);
     setComposerIntent(null);
@@ -3441,6 +3483,8 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     computerUse,
     currentSessionRunning,
     displayedAgent?.id,
+    difyForm,
+    folderRunning, loadSessions, loadMessages, navigate,
     enqueuePreparedTurn,
     ensureModelAvailable,
     executePreparedTurn,
@@ -3575,6 +3619,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     // active state
     activeConversationId,
     displayedAgent,
+    difyForm,
     displayedProfile,
     displayedTeam,
     teamEmptyStats,
@@ -3658,6 +3703,7 @@ export function useChatSession(options: UseChatSessionOptions = {}) {
     openRename,
     requestDelete,
     logout: redirectToLogin,
+    folderRunning,
     openAdmin: () => navigate('/enterprise/dashboard'),
     // rename dialog
     renameSession,

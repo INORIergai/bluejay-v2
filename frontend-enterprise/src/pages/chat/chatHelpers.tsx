@@ -1,5 +1,7 @@
+import {downloadDify} from "../../DifyFields";
 import { moduleLabel, operationLabel } from '../../lib/harnessLabels';
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
+const Chart=lazy(()=>import('./Chart'));
 
 import CodeBlock from '@/components/CodeBlock';
 import { ApiError } from '@/api/client';
@@ -158,7 +160,8 @@ export function placeQueuedMessagesLast(messages: ChatMessage[]): ChatMessage[] 
   return [...timeline, ...queued];
 }
 
-function renderBareLinks(text: string, keyPrefix: string): ReactNode[] {
+function renderBareLinks(text: string, keyPrefix: string, offline=false): ReactNode[] {
+  if(offline)return [text];
   const nodes: ReactNode[] = [];
   const pattern = /(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
   const trailingPunctuation = /[.,!?;:\uff0c\u3002\uff01\uff1f\uff1b\uff1a\u3001)\]}>]+$/;
@@ -192,6 +195,7 @@ function renderBareLinks(text: string, keyPrefix: string): ReactNode[] {
 }
 
 export type MarkdownRenderOptions = {
+  offline?:boolean;
   renderInternalLink?: (link: { label: string; href: string; key: string }) => ReactNode;
 };
 
@@ -246,7 +250,7 @@ export function renderInlineMarkdown(
 
   while ((match = pattern.exec(text)) !== null) {
     if (match.index > cursor) {
-      nodes.push(...renderBareLinks(text.slice(cursor, match.index), `${keyPrefix}-${index}`));
+      nodes.push(...renderBareLinks(text.slice(cursor, match.index), `${keyPrefix}-${index}`,options.offline));
     }
     const token = match[0];
     const key = `${keyPrefix}-inline-${index}`;
@@ -258,7 +262,7 @@ export function renderInlineMarkdown(
       const image = token.match(/^!\[([^\]]*)\]\(((?:[^()\n]|\([^()\n]*\))+)\)$/);
       if (image) {
         const alt = image[1].trim() || '图片';
-        const src = safeExternalHttpUrl(image[2].trim());
+        const src = options.offline?null:safeExternalHttpUrl(image[2].trim());
         if (src) {
           nodes.push(
             <ExternalMarkdownImage key={key} src={src} alt={alt} />,
@@ -275,7 +279,10 @@ export function renderInlineMarkdown(
         const href = link[2].trim();
         const label = link[1] || href;
         const safeHref = safeExternalHttpUrl(href);
-        if (safeHref) {
+        const file=href.match(/^\/bluejay-file\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_=-]+)$/);
+        if(options.offline){nodes.push(<span key={key}>{label}</span>)}else if(file){
+          nodes.push(<button key={key} className="text-blue-700 underline" onClick={()=>downloadDify(file[1],file[2])}>{label}</button>);
+        } else if (safeHref) {
           nodes.push(
             <a key={key} href={safeHref} target="_blank" rel="noreferrer">
               {label}
@@ -299,7 +306,7 @@ export function renderInlineMarkdown(
   }
 
   if (cursor < text.length) {
-    nodes.push(...renderBareLinks(text.slice(cursor), `${keyPrefix}-${index}`));
+    nodes.push(...renderBareLinks(text.slice(cursor), `${keyPrefix}-${index}`,options.offline));
   }
   return nodes;
 }
@@ -486,6 +493,7 @@ export function renderMarkdownBlocks(
       }
       if (index < lines.length) index += 1;
       blocks.push(
+        language.toLowerCase()==="echarts"?<Suspense key={key} fallback={<p>正在加载图表…</p>}><Chart code={codeLines.join('\n')}/></Suspense>:
         <CodeBlock key={key} className="md-code-block" code={codeLines.join('\n')} language={language || undefined} />,
       );
       blockIndex += 1;

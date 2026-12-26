@@ -13,7 +13,6 @@ from app.agents.branching import (
     model_for_agent,
 )
 from app.agents.schema import (
-    AgentModelBindingInput,
     AgentModelsUpdateRequest,
     AgentProfileCreateRequest,
     AgentProfileUpdateRequest,
@@ -130,7 +129,7 @@ def test_non_admin_cannot_manage_overall_agent() -> None:
         assert updated.description == "管理员可以维护整体员工"
 
 
-def test_agents_always_inherit_tenant_default_model_and_legacy_bindings_are_removed() -> None:
+def test_agent_model_binding_takes_precedence_until_admin_clears_it() -> None:
     with _test_session() as db:
         owner, _other, admin = _seed_users(db)
         agent = AgentProfile(
@@ -172,7 +171,7 @@ def test_agents_always_inherit_tenant_default_model_and_legacy_bindings_are_remo
 
         resolved = model_for_agent(db, "tenant_demo", agent.id)
         assert resolved is not None
-        assert resolved.id == tenant_default.id
+        assert resolved.id == legacy_model.id
 
         rows = get_agent_models(
             agent.id,
@@ -183,25 +182,21 @@ def test_agents_always_inherit_tenant_default_model_and_legacy_bindings_are_remo
         assert rows == [
             {
                 "role": "default",
-                "model_config_id": tenant_default.id,
-                "effective": False,
+                "model_config_id": legacy_model.id,
+                "effective": True,
             }
         ]
 
-        update_agent_models(
-            agent.id,
-            AgentModelsUpdateRequest(
-                tenant_id="tenant_demo",
-                bindings=[
-                    AgentModelBindingInput(
-                        role="default",
-                        model_config_id=legacy_model.id,
-                    )
-                ],
-            ),
-            db=db,
-            current_user=admin,
-        )
+        request = AgentModelsUpdateRequest(tenant_id="tenant_demo", bindings=[])
+        with pytest.raises(HTTPException) as forbidden:
+            update_agent_models(agent.id, request, db=db, current_user=owner)
+        assert forbidden.value.status_code == 403
+        legacy_model.enabled = False
+        db.commit()
+        with pytest.raises(ValueError, match="Bound model unavailable"):
+            model_for_agent(db, "tenant_demo", agent.id)
+        update_agent_models(agent.id, request, db=db, current_user=admin)
+        assert model_for_agent(db, "tenant_demo", agent.id).id == tenant_default.id
         assert db.exec(
             select(AgentModelBinding).where(
                 AgentModelBinding.tenant_id == "tenant_demo",
@@ -210,7 +205,7 @@ def test_agents_always_inherit_tenant_default_model_and_legacy_bindings_are_remo
         ).all() == []
 
 
-def test_startup_seed_removes_legacy_agent_model_bindings() -> None:
+def test_startup_seed_preserves_agent_model_bindings() -> None:
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -252,7 +247,7 @@ def test_startup_seed_removes_legacy_agent_model_bindings() -> None:
         _seed_agent_branch_state(conn, inspect(engine), table_names)
 
     with Session(engine) as db:
-        assert db.exec(select(AgentModelBinding)).all() == []
+        assert db.exec(select(AgentModelBinding)).one().id == "binding_startup_cleanup"
 
 
 def test_resource_binding_requires_agent_manager() -> None:

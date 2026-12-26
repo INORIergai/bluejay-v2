@@ -18,6 +18,7 @@ if (process.isMainFrame && location.origin === origin && !location.pathname.star
       attachFile: (id) => ipcRenderer.invoke('folder-attach', id),
       saveReply: (id, text) => ipcRenderer.invoke('folder-save', id, text),
       folderTask: (id, title) => ipcRenderer.invoke('folder-task', id, title),
+      cancelFolder: (id) => ipcRenderer.invoke('folder-cancel', id),
       runFolder: (id, request) => ipcRenderer.invoke('folder-run', id, request),
       create: (title) => ipcRenderer.invoke('tasks-create', title),
       action: (id, op) => ipcRenderer.invoke('tasks-action', id, op),

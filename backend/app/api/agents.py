@@ -1229,6 +1229,13 @@ def list_chat_agents(
     request: Request = None,
 ) -> list[AgentProfileRead]:
     rows = list_agents(tenant_id, db, current_user, request, scope='available')
+    from app.bluejay_dify import apps as dify_apps
+    for app in dify_apps(current_user,db):
+        profile=agent_read(db.get(AgentProfile,app["id"]),[],True)
+        profile.name=app["name"]+" · "+app["server"]+" · "+app["id"][-6:]
+        profile.metadata={"runtime":"dify","used_by_current_user":True,
+                          "directory_access":{"public":False,"owned":False,"shared":True}}
+        rows.append(profile)
     # The chat selector is the user's added roster, not the public discovery view.
     return [row for row in rows if row.id == 'bluejay-workspace' or not row.metadata['directory_access']['public']
             or row.metadata['directory_access']['owned'] or row.metadata['directory_access']['shared']
@@ -1423,6 +1430,7 @@ def agent_read(
     used_by_current_user: bool | None = None,
 ) -> AgentProfileRead:
     metadata = dict(row.metadata_json or {})
+    metadata.pop("hidden_user_ids", None)
     if used_by_current_user is not None:
         metadata["used_by_current_user"] = used_by_current_user
         metadata["chat_used_by_current_user"] = used_by_current_user
@@ -1534,7 +1542,8 @@ def _agent_api_credential_read(row: APICredential) -> AgentAPICredentialRead:
 
 
 def _agent_visible_to_user(row: AgentProfile, user: User) -> bool:
-    if _agent_hidden_from_staffdeck(row):
+    from app.bluejay_accounts import hidden
+    if hidden(row, user.id) or _agent_hidden_from_staffdeck(row):
         return False
     if row.is_personal_twin:
         return _agent_owned_by_user(row, user)
@@ -1706,6 +1715,9 @@ def _metadata_preserving_creator(
     user: User,
 ) -> dict[str, object]:
     normalized = dict(next_metadata or {})
+    normalized.pop("hidden_user_ids", None)
+    if "hidden_user_ids" in existing_metadata:
+        normalized["hidden_user_ids"] = existing_metadata["hidden_user_ids"]
     for key in (
         "owner_user_id",
         "owner_username",
@@ -1723,6 +1735,9 @@ def _metadata_preserving_creator(
 
 
 def _chat_agent_visible_to_user(row: AgentProfile, user: User) -> bool:
+    from app.bluejay_accounts import hidden
+    if hidden(row, user.id):
+        return False
     return _agent_visible_to_user(row, user) or (
         not _agent_hidden_from_staffdeck(row) and personal_twin_shared_with(row, user.id)
     )

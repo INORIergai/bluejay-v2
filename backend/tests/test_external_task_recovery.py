@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import threading
-from contextlib import nullcontext
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -21,14 +20,17 @@ def test_worker_recovers_from_exception_using_fresh_session(monkeypatch):
     calls, sessions = [], []
     stop = threading.Event()
     monkeypatch.setattr(worker, "_stop_event", stop)
-    monkeypatch.setattr(
-        worker, "Session", lambda _: sessions.append(object()) or nullcontext(sessions[-1])
-    )
+    def maintenance_sessions():
+        session = SimpleNamespace(rollback=lambda: None)
+        sessions.append(session)
+        yield session
+
+    monkeypatch.setattr("staffdeck_harness.runtime.services.maintenance_sessions", maintenance_sessions)
     monkeypatch.setattr(
         worker, "get_settings", lambda: SimpleNamespace(external_task_poll_seconds=0.01)
     )
 
-    def poll(db):
+    def poll(db, *, dispatch):
         calls.append(db)
         if len(calls) == 1:
             raise RuntimeError("simulated transaction failure")
@@ -46,9 +48,9 @@ def test_worker_shutdown_does_not_spawn_overlapping_generation(monkeypatch):
     entered, release = threading.Event(), threading.Event()
     monkeypatch.setattr(worker, "_thread", None)
     monkeypatch.setattr(worker, "_stop_event", threading.Event())
-    monkeypatch.setattr(worker, "Session", lambda _: nullcontext(None))
+    monkeypatch.setattr("staffdeck_harness.runtime.services.maintenance_sessions", lambda: [None])
 
-    def poll(_):
+    def poll(_, *, dispatch):
         entered.set()
         assert release.wait(3)
 
@@ -67,6 +69,7 @@ def test_worker_shutdown_does_not_spawn_overlapping_generation(monkeypatch):
 
 @pytest.mark.parametrize("provider_id", [0, "0", 1])
 def test_http_200_task_id_without_status_is_polled_to_completion(monkeypatch, provider_id):
+    monkeypatch.setattr("staffdeck_harness.modules.registry._active", None)
     submitted, urls = [], []
 
     def submit(*args, **kwargs):
@@ -211,6 +214,8 @@ def test_receipt_lookup_does_not_confuse_old_completion_with_new_submission():
 
 
 def test_expired_queued_job_is_not_submitted(monkeypatch):
+    # This synthetic queue has no module activation or actor snapshot.
+    monkeypatch.setattr("staffdeck_harness.modules.registry._active", None)
     with _session() as db:
         user, tool = _seed(db)
         db.add(

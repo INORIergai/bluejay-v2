@@ -11,7 +11,8 @@ import json
 from typing import Any
 
 from fastapi import Depends, HTTPException, Request
-from fastapi.routing import APIRoute, request_response
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from sqlmodel import Session, select
 from starlette.concurrency import run_in_threadpool
 
@@ -127,39 +128,73 @@ def module_policy(kind: str, *, use_endpoints: tuple[str, ...] = ()):
     return check
 
 
+def _filter_catalog(payload, state):
+    from app.security.module_policy import visible_resources
+
+    kind, tenant_id, user, db = state
+    _, field, _ = RESOURCE_MODELS[kind]
+    indexed = []
+    for index, item in enumerate(payload):
+        if isinstance(item, dict) and (item.get(field) or item.get("id")):
+            ref = resource_ref(db, tenant_id, kind, str(item.get(field) or item["id"]))
+            if ref is not None:
+                indexed.append((index, ref))
+    if not indexed:
+        return payload
+    allowed = visible_resources(user, [ref for _, ref in indexed], module=kind)
+    denied = {index for (index, _), keep in zip(indexed, allowed, strict=True) if not keep}
+    return [item for index, item in enumerate(payload) if index not in denied]
+
+
+class _CatalogFilter:
+    """Intercept JSON catalogs before the request-scoped DB session closes.
+
+    FastAPI may assemble included routers lazily. Patching app.routes at startup
+    misses those routes, so use the policy marked by the resolved dependency.
+    """
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] != "http" or scope["method"] != "GET":
+            return await self.app(scope, receive, send)
+
+        start = None
+        parts = []
+
+        async def filter_send(message: Message):
+            nonlocal start
+            state = scope.get("state", {}).get("module_policy")
+            if message["type"] == "http.response.start" and state and message["status"] == 200:
+                headers = MutableHeaders(scope=message)
+                if "application/json" in headers.get("content-type", ""):
+                    start = message
+                    return
+            if start is None or message["type"] != "http.response.body":
+                return await send(message)
+            parts.append(message.get("body", b""))
+            if message.get("more_body"):
+                return
+            body = b"".join(parts)
+            try:
+                payload = json.loads(body)
+                if isinstance(payload, list):
+                    filtered = await run_in_threadpool(_filter_catalog, payload, state)
+                    body = json.dumps(filtered, ensure_ascii=False, separators=(",", ":")).encode()
+            except (HTTPException, ValueError):
+                start["status"] = 503
+                body = b'{"detail":"Catalog authorization unavailable"}'
+            headers = MutableHeaders(scope=start)
+            headers["content-length"] = str(len(body))
+            for key in ("etag", "content-encoding", "content-md5"):
+                if key in headers:
+                    del headers[key]
+            await send(start)
+            await send({"type": "http.response.body", "body": body})
+
+        await self.app(scope, receive, filter_send)
+
+
 def install_response_filters(app: Any) -> None:
-    """Filter module catalogs after OSS visibility checks, before bytes leave the API."""
-    for route in app.routes:
-        if not isinstance(route, APIRoute):
-            continue
-        original = route.get_route_handler()
-
-        async def handle(request: Request, endpoint=original):
-            response = await endpoint(request)
-            state = getattr(request.state, "module_policy", None)
-            if not state or request.method != "GET" or response.status_code != 200:
-                return response
-            body = getattr(response, "body", None)
-            if not body or "application/json" not in response.headers.get("content-type", ""):
-                return response
-            payload = json.loads(body)
-            if not isinstance(payload, list):
-                return response
-            kind, tenant_id, user, db = state
-            _, field, _ = RESOURCE_MODELS[kind]
-            def filter_catalog():
-                from app.security.module_policy import visible_resources
-                indexed = []
-                for index, item in enumerate(payload):
-                    if isinstance(item, dict) and (item.get(field) or item.get('id')):
-                        ref = resource_ref(db, tenant_id, kind, str(item.get(field) or item['id']))
-                        if ref is not None: indexed.append((index, ref))
-                allowed = visible_resources(user, [ref for _, ref in indexed], module=kind) if indexed else []
-                denied = {index for (index, _), keep in zip(indexed, allowed) if not keep}
-                return [item for index, item in enumerate(payload) if index not in denied]
-            filtered = await run_in_threadpool(filter_catalog)
-            response.body = json.dumps(filtered, ensure_ascii=False, separators=(",", ":")).encode()
-            response.headers["content-length"] = str(len(response.body))
-            return response
-
-        route.app = request_response(handle)
+    app.add_middleware(_CatalogFilter)

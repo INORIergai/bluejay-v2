@@ -63,9 +63,13 @@ def init_db() -> None:
     import app.db.models  # noqa: F401
 
     import app.bluejay_catalog  # noqa: F401
+    from app.bluejay import migrate_legacy_dify
     _configure_sqlite_runtime()
     SQLModel.metadata.create_all(engine)
     _migrate_sqlite_skill_schema()
+    with Session(engine) as db:
+        migrate_legacy_dify(db)
+        db.commit()
     if settings.startup_orphan_cleanup_enabled:
         _purge_orphaned_chat_sessions()
 
@@ -2917,10 +2921,6 @@ def _seed_agent_branch_state(conn, inspector, tables: set[str]) -> None:
             for row in rows:
                 _seed_agent_knowledge_branch(conn, agent_id, row)
 
-    if "agent_model_bindings" in tables:
-        # Employee-level model selection has been retired. Clearing legacy rows during startup
-        # prevents older databases or clients from silently pinning employees to stale models.
-        conn.execute(text("DELETE FROM agent_model_bindings"))
 
 
 def _normalize_agent_branch_rows(conn, tables: set[str]) -> None:

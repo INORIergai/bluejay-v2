@@ -2,17 +2,18 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.api.scheduled_tasks import list_enterprise_scheduled_task_runs_for_agent
-from app.db.models import ScheduledTask, ScheduledTaskRun, Tenant, User, utc_now
+from app.db.models import AgentProfile, ScheduledTask, ScheduledTaskRun, Tenant, User, utc_now
 
 
 def test_run_directory_uses_separate_definition_and_history_binds():
     control = create_engine('sqlite://', poolclass=StaticPool)
     runtime = create_engine('sqlite://', poolclass=StaticPool)
-    SQLModel.metadata.create_all(control, tables=[Tenant.__table__, ScheduledTask.__table__])
+    SQLModel.metadata.create_all(control, tables=[Tenant.__table__, AgentProfile.__table__, ScheduledTask.__table__])
     SQLModel.metadata.create_all(runtime, tables=[ScheduledTaskRun.__table__])
     user = User(id='u', tenant_id='t', username='u', password_hash='x', role='member')
-    with Session(binds={Tenant: control, ScheduledTask: control, ScheduledTaskRun: runtime}) as db:
+    with Session(binds={AgentProfile: control, Tenant: control, ScheduledTask: control, ScheduledTaskRun: runtime}) as db:
         db.add(Tenant(id='t', name='Tenant'))
+        db.add(AgentProfile(id='a', tenant_id='t', name='A', metadata_json={'owner_user_id':'u'}))
         db.add(ScheduledTask(id='task', tenant_id='t', agent_id='a', created_by_user_id='u',
                              title='Existing definition', prompt='test', schedule_type='daily'))
         for identifier, tenant, actor, task_id in (

@@ -110,6 +110,11 @@ export default function DirectoryControl({ chat }: { chat: UseChatSession }) {
         工作目录
       </button>
     );
+  if (chat.folderRunning===folder.id || busy==='运行') return (
+    <button type="button" className={style} onClick={()=>desktop?.cancelFolder?.(folder.id).catch(()=>notify.error('取消失败'))}>
+      <LoaderCircle size={14} className="motion-safe:animate-spin"/>取消目录任务
+    </button>
+  );
   return (
     <>
       <DropdownMenu>
@@ -130,7 +135,7 @@ export default function DirectoryControl({ chat }: { chat: UseChatSession }) {
           <div className="break-all px-2 py-2 text-xs text-slate-500">
             本机 · {folder.root}
             <p className="mt-1">
-              普通发送不读取目录。
+              {folder.read==='session'?'本会话自动读取。':folder.read==='ask'?'逐次确认读取。':'普通发送不读取目录。'}
               {folder.mode === 'readonly'
                 ? '只读'
                 : folder.mode === 'direct'
@@ -180,17 +185,8 @@ export default function DirectoryControl({ chat }: { chat: UseChatSession }) {
         className={style + ' border-[#cbebd8] bg-[#edf8f2] text-[#1d7f47]'}
         onClick={() => perform('运行')}
       >
-        {busy === '运行' ? (
-          <>
-            <LoaderCircle size={14} className="animate-spin" />
-            执行中
-          </>
-        ) : (
-          <>
-            <Sparkles size={14} />
-            目录助手
-          </>
-        )}
+        <Sparkles size={14} />
+        {folder.read==='session'?'自动读取':folder.read==='ask'?'逐次确认':'目录助手'}
       </button>
     </>
   );

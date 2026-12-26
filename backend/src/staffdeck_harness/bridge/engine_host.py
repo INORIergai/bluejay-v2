@@ -203,7 +203,7 @@ class HarnessV3Engine(TurnCoordinator):
                 events.record(tenant_id, session_id, event, payload)
                 trace_db.commit()
 
-        return EnginePhaseRunner(self.runtime, pooled, tenant_id=request.tenant_id, session_id=session.id, trace=trace, cancelled=lambda: self._is_cancelled(request, session), image_payloads=validated_task_image_payloads(request.attachments or []))
+        return EnginePhaseRunner(self.runtime, pooled, tenant_id=request.tenant_id, session_id=session.id, meter_context=(request.tenant_id, request.user_id, session.agent_id, self.db.get_bind()), trace=trace, cancelled=lambda: self._is_cancelled(request, session), image_payloads=validated_task_image_payloads(request.attachments or []))
 
     def _plan(self, message: str, session: ChatSession, available_skills: list[Any], model_config: Any, *args: Any, **kwargs: Any) -> Any:
         """Run planning on the registered engine; unavailable engines fail explicitly."""

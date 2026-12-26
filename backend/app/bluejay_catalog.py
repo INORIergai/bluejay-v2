@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
+from app.bluejay_trust import verify as internal_verify
 import yaml
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from jsonschema import Draft202012Validator, SchemaError
@@ -127,7 +128,10 @@ def allowed(u, subjects):
     )
 
 
-def visible(a, u):
+def visible(a, u, db):
+    from app.bluejay_accounts import allowed_agent
+    if a.employee and not allowed_agent(db, u.tenant_id, u.id, a.employee):
+        return False
     if a.tenant != u.tenant_id:
         return False
     return allowed(u, a.policy["audience"]) if a.policy["public"] else a.owner == u.id
@@ -169,7 +173,7 @@ def bridge(p, action, u, **body):
             headers={"Authorization": "Bearer " + secret},
             json={"tenant": u.tenant_id, "actor": u.id, "space": p["workspace"], **body},
             timeout=25,
-            trust_env=False,
+            trust_env=False, verify=internal_verify(),
             follow_redirects=False,
         )
         r.raise_for_status()
@@ -325,7 +329,7 @@ def asset(db, u, key, manage=False):
     if manage:
         if u.role != "admin" and (a.owner != u.id or a.policy["public"] or not developer(db, u)):
             deny(db, u, key, "无维护权限")
-    elif not visible(a, u) or a.state != "ready" or not a.policy["enabled"]:
+    elif not visible(a, u, db) or a.state != "ready" or not a.policy["enabled"]:
         deny(db, u, key, "无调用权限或应用未就绪")
     return a
 
@@ -366,7 +370,7 @@ def catalog(u: User = actor, db: Session = session):
                 },
             }
             for a in rows
-            if visible(a, u) and a.state == "ready" and a.policy["enabled"]
+            if visible(a, u, db) and a.state == "ready" and a.policy["enabled"]
         ],
         "owned": [view(a) for a in rows if a.owner == u.id and not a.policy["public"] and dev],
     }
@@ -625,6 +629,8 @@ def summary(run):
 
 
 def execute(db, u, a, body, agent=None):
+    from app.bluejay_accounts import check
+    check(db, u, a.employee)
     if agent is not None and (
         not a.policy["auto"]
         or not a.policy["skill"]
@@ -724,7 +730,7 @@ def execute(db, u, a, body, agent=None):
     db.commit()
     db.refresh(run)
     db.refresh(u)
-    asset(db, u, run.app)
+    own_run(db,u,key)
     return summary(run)
 
 
@@ -737,7 +743,15 @@ def own_run(db, u, key):
     row = db.get(CatalogRun, key)
     if not row or row.tenant != u.tenant_id or row.owner != u.id:
         raise HTTPException(404, "运行不存在")
-    return row, asset(db, u, row.app)
+    from app.bluejay_adapter import Use
+    from app.bluejay_dify import resolve
+    app=asset(db,u,row.app)
+    if row.department!=(u.department or "") or row.version!=app.revision:
+        deny(db,u,key,"原调用的部门或应用版本已变化")
+    use=db.get(Use,key)
+    if use and (use.tenant!=u.tenant_id or use.owner!=u.id or resolve(db,u,use.agent_id)[3]!=use.scope):
+        deny(db,u,key,"原调用的数据范围已变化")
+    return row, app
 
 
 @router.get("/runs")
@@ -872,7 +886,7 @@ def dispatch(db, u, agent, arguments):
             "choices": [
                 {"app_id": a.id, "name": a.name, "params": a.params, "confirm": a.policy["confirm"]}
                 for a in rows
-                if visible(a, u)
+                if visible(a, u, db)
                 and a.policy["auto"]
                 and a.policy["enabled"]
                 and a.policy["skill"]

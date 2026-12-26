@@ -120,6 +120,14 @@ def relay_event(ev: Mapping[str, Any]) -> list[RuntimeEvent]:
                 out.append(("harness_tool_result", {"call_id": block.get("toolCallId"), "is_error": bool(block.get("isError")),
                     "execution_engine": "harness_v3", **tool_outcome(block, data.get('error'))}))
     elif kind == "assistant/message":
+        # sdk-minimal emits a settled message instead of RC7 assistant/chunk.
+        message = data.get("message") or {}
+        if "stream" in data and isinstance(message, dict) and not data.get("interrupted"):
+            blocks = message.get("content")
+            if isinstance(blocks, list) and not any(isinstance(b, dict) and b.get("type") == "tool-call" for b in blocks):
+                for block in blocks:
+                    if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
+                        out.append(("model_text_delta", {"content": block["text"], "execution_engine": "harness_v3"}))
         out.append(("harness_v3_assistant_message", {"interrupted": bool(data.get("interrupted")), "execution_engine": "harness_v3"}))
     elif kind == "turn/end":
         out.append(("harness_v3_turn_ended", {"turn": data.get("turn"), "reason": data.get("reason") or data.get("finishReason")}))

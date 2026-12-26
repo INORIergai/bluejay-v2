@@ -1,6 +1,4 @@
-const {
-  _electron,
-} = require('../harness-engine/node_modules/.pnpm/playwright-core@1.61.1/node_modules/playwright-core');
+const { _electron } = require('playwright-core');
 const http = require('http'),
   path = require('path'),
   fs = require('fs');
@@ -21,6 +19,8 @@ const server = http.createServer((req, res) => {
     } else res.end(JSON.stringify(req.url.endsWith('/snapshots') ? [snapshot] : snapshot));
     return;
   }
+  if (req.url.startsWith('/api/enterprise/model-configs'))
+    return res.end(JSON.stringify([{id:'test-model',name:'Test',model:'test',enabled:true,is_default:true}]));
   if (req.url.startsWith('/api/chat/agents?'))
     return res.end(
       JSON.stringify([
@@ -37,10 +37,12 @@ const server = http.createServer((req, res) => {
         const reply = request.message.startsWith('按以下要求编辑文本')
           ? '编辑结果已生成'
           : request.session_id
-            ? request.message.includes('# Bluejay Desktop')
-              ? '本机文件读取成功'
+            ? request.message.includes('# Bluejay Desktop') && request.local_folder_assistant
+              ? JSON.stringify({ tool: 'write', path: 'summary.txt', content: '本机文件读取成功' })
               : '数据错误'
-            : '{"tool":"read","path":"README.md"}';
+            : request.local_folder_assistant && request.message === '总结 README.md' && !request.context_injection
+              ? '{"tool":"read","path":"README.md"}'
+              : '协议错误';
         res.end(JSON.stringify({ session_id: 'session_smoke', reply }));
       });
     return;
@@ -67,10 +69,16 @@ server.listen(0, '127.0.0.1', async () => {
         ...(process.argv[2].endsWith('electron.exe') ? [__dirname] : []),
         '--user-data-dir=' + dir,
       ],
-      env: { ...process.env, BLUEJAY_SERVER: 'http://127.0.0.1:' + server.address().port },
+      env: { ...process.env, BLUEJAY_SERVER: process.env.TEST_WIZARD ? '' : 'http://127.0.0.1:' + server.address().port },
       timeout: 15000,
     });
-    const page = await app.firstWindow();
+    let page = await app.firstWindow();
+    if (process.env.TEST_WIZARD) {
+      const next = app.waitForEvent('window', {timeout:15000});
+      await page.locator('input').fill('http://127.0.0.1:' + server.address().port + '/chat/');
+      await page.getByRole('button',{name:'连接并保存'}).click();
+      page = await next;
+    }
     page.on('pageerror', (e) => console.log(e.message.slice(0, 120)));
     page.on('console', (m) => {
       if (m.type() === 'error') console.log(m.text().slice(0, 100));
@@ -95,7 +103,7 @@ server.listen(0, '127.0.0.1', async () => {
     await page.reload();
     await page.waitForTimeout(400);
     console.log(await page.locator('[role=dialog]').allInnerTexts());
-    await page.getByText('稍后配置').click();
+    if (await page.getByText('稍后配置').isVisible()) await page.getByText('稍后配置').click();
     await page.getByRole('button', { name: '添加', exact: true }).click();
     await page.getByText('操作电脑', { exact: true }).click();
     await page.getByRole('dialog', { name: '操作电脑' }).waitFor();
@@ -178,12 +186,12 @@ server.listen(0, '127.0.0.1', async () => {
     await page.getByRole('button', { name: '工作目录', exact: true }).click();
     await page.locator('textarea:visible').first().fill('总结 README.md');
     if (process.argv[4]) await page.screenshot({ path: process.argv[4] });
-    await page.getByRole('button', { name: '目录助手', exact: true }).click();
+    await page.getByRole('button', { name: '逐次确认', exact: true }).waitFor();
+    await page.locator('textarea:visible').first().press('Enter');
     await page.waitForURL('**/workspace/chat/session_smoke');
     const out = path.join(root, '_agent_output');
-    const file = fs.readdirSync(out).find((name) => name.endsWith('.txt'));
     require('node:assert/strict').equal(
-      fs.readFileSync(path.join(out, file), 'utf8'),
+      fs.readFileSync(path.join(out, 'summary.txt'), 'utf8'),
       '本机文件读取成功',
     );
     console.log('Desktop smoke OK');

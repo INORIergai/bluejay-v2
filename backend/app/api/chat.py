@@ -991,12 +991,17 @@ def chat_turn(
         team_tl_team = _team_tl_session_team(db, chat_session)
     else:
         _ensure_chat_agent_available(db, request.tenant_id, request.agent_id, current_user)
+    from app.bluejay_accounts import check
+    check(db, current_user)  # Staff visibility is enforced by the authorized staff source.
     _authorize_computer_use(
         request, http_request, chat_session if request.session_id else None, current_user,
     )
     ensure_tenant(db, request.tenant_id)
     if not request.message.strip() and not request.attachments:
         raise HTTPException(status_code=400, detail="Message cannot be empty")
+    if request.local_folder_assistant:
+        from app.bluejay_folder import run_folder
+        return run_folder(AgentLoop(db), request, FOLDER_CONTEXT)
     original_message = request.message
     if team_tl_team is not None:
         # 团队 TL 会话:注入团队上下文(花名册/未闭环任务/黑板/派任务格式)后再走正常引擎
@@ -1056,6 +1061,8 @@ def chat_stream(
     http_request: Request = None,
 ) -> StreamingResponse:
     _ensure_request_tenant(request.tenant_id, current_user)
+    if request.local_folder_assistant:
+        raise HTTPException(422, "目录助手只接受单次请求")
     request = request.model_copy(
         update={
             "user_id": current_user.id,
@@ -1074,6 +1081,8 @@ def chat_stream(
         team_tl_team_id = team_tl_team.id if team_tl_team is not None else None
     else:
         _ensure_chat_agent_available(db, request.tenant_id, request.agent_id, current_user)
+    from app.bluejay_accounts import check
+    check(db, current_user)  # Staff visibility is enforced by the authorized staff source.
     _authorize_computer_use(
         request, http_request, chat_session if request.session_id else None, current_user,
     )
@@ -2055,7 +2064,8 @@ def list_chat_sessions(
         tenant_id,
         (row.id for row in rows),
     )
-    rows = [row for row in rows if row.id not in hidden_session_ids]
+    from app.bluejay_dify import can_read
+    rows = [row for row in rows if row.id not in hidden_session_ids and can_read(db, current_user, row)]
     _cleanup_stale_completed_sessions(db, tenant_id, rows)
     scheduled_session_ids = {
         session_id
@@ -2635,6 +2645,9 @@ def _get_readable_chat_session(db: Session, tenant_id: str, current_user: User, 
     row = db.get(ChatSession, session_id)
     if not row or row.tenant_id != tenant_id:
         raise HTTPException(status_code=404, detail="Session not found")
+    from app.bluejay_dify import can_read
+    if not can_read(db,current_user,row):
+        raise HTTPException(404, detail="Session not found")
     if row.user_id == current_user.id:
         return row
     if row.team_id:
@@ -2741,6 +2754,11 @@ def _ensure_chat_agent_available(
     if not agent_id:
         raise HTTPException(status_code=400, detail="Agent is required")
     ensure_tenant(db, tenant_id)
+    from app.bluejay import DifyApp
+    if db.get(DifyApp, agent_id):
+        from app.bluejay_dify import resolve
+        resolve(db, current_user, agent_id)
+        return db.get(AgentProfile, agent_id)
     from staffdeck_harness.composition.sources import authorize_staff
     from staffdeck_harness.contracts.sources import SourceContext
     from staffdeck_harness.contracts.errors import ModuleSdkError, PermissionDenied
@@ -2801,6 +2819,9 @@ def _ensure_chat_session_available(db: Session, tenant_id: str, user_id: str, se
         raise HTTPException(status_code=404, detail="Session not found")
     # 团队会话(team_id 非空)对本租户成员开放发言(如 TL 工作台聊天室);
     # 普通会话仍仅创建者可见
+    from app.bluejay_dify import can_read
+    if not can_read(db, db.get(User, user_id), row):
+        raise HTTPException(404, "Session not found")
     if row.user_id != user_id and not row.team_id:
         raise HTTPException(status_code=404, detail="Session not found")
     return row

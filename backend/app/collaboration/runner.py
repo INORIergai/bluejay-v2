@@ -114,7 +114,12 @@ async def execute(services, key: str):
         jobs.audit(db, root, "started")
         db.commit()
 
-    slots = asyncio.Semaphore(2)
+    from app.bluejay_accounts import check, reserve as start_call, settle
+    with session() as db:
+        owner = db.get(User, db.get(TeamTask, key).created_by_user_id)
+        limited = check(db, owner, jobs.OFFICE)
+        tenant, uid, bind = owner.tenant_id, owner.id, db.get_bind()
+    slots = asyncio.Semaphore(1 if limited else 2)
 
     async def perform(step: str):
         if step in done:
@@ -125,7 +130,22 @@ async def execute(services, key: str):
                 prompt = messages(step, request, done, revision)
                 with session() as db:
                     call = reserve(db, key, step, prompt)
-                response, tokens = await gateway.complete(call)
+                    task = jobs.children(db, db.get(TeamTask, key))[step]
+                    aid, task_id = task.assignee_agent_id, task.id
+                meter = start_call(tenant, uid, "collaboration", aid, bind=bind)
+                try:
+                    with session() as db:
+                        task = db.get(TeamTask, task_id)
+                        active(db, key)
+                        task.report_json = {**task.report_json, "meter_id": meter}
+                        db.add(task)
+                        db.commit()
+                    response, tokens = await gateway.complete(call)
+                except Blocked as error:
+                    tokens = error.usage
+                    raise
+                finally:
+                    settle(meter, {"total_tokens": tokens}, bind=bind)
                 try:
                     value = validate_output(step, response, request, done, revision is not None)
                 except ValueError:

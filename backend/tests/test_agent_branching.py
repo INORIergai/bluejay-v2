@@ -52,7 +52,7 @@ from app.db.models import (
     Tool,
     User,
 )
-from app.db.seed import EXCHANGE_SKILL, REFUND_SKILL, _publish_seeded_system_resources
+from app.db.seed import EXCHANGE_SKILL, REFUND_SKILL, _normalize_seed_system_agents, _publish_seeded_system_resources
 from app.knowledge.okf import upsert_concepts
 from app.knowledge.schema import KnowledgeBaseUpdateRequest
 from app.skills.skill_schema import SkillCard, SkillUpdateRequest
@@ -197,6 +197,7 @@ def test_seed_publishing_writes_explicit_admin_owner_without_backfilling_user_re
         hide_open_gallery_binding(db, "tenant_demo", "skill", seeded_deleted.id)
         db.commit()
 
+        _normalize_seed_system_agents(db)
         _publish_seeded_system_resources(db)
         db.commit()
 

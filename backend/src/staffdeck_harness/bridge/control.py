@@ -1,6 +1,7 @@
 """Fixed execution controls. These are NOT capability providers or Staff-installed modules."""
 
 from __future__ import annotations
+import re
 from contextlib import nullcontext
 
 from app.computer_use import computer_use_tool_schemas
@@ -122,6 +123,7 @@ class ExecutionHost:
         self.submission_recovery = SubmissionRecovery()
         self.control_blocked = None
         self.repair_only = False
+        self.submission_only = False
         self.computer_use = None
 
     def __getattr__(self, name):
@@ -135,7 +137,16 @@ class ExecutionHost:
 
     def observe_engine_event(self, event):
         data = event.get('data') or {}
-        if event.get('type') == 'tool/call':
+        if event.get("type") == "turn/end" and not self.total_actions and not self.argument_repair:
+            # pi-ai rejects incomplete JSON before tool/call. Never resend after a dispatch.
+            reason = data.get("reason")
+            error = reason.get("error") if isinstance(reason, dict) and reason.get("kind") == "error" else None
+            if isinstance(error, dict) and error.get("code") == "INVALID_TOOL_ARGUMENTS":
+                match = re.match(r'^Tool call "mcp__staffdeck__([a-zA-Z0-9_-]+)":', str(error.get("message", "")))
+                if match and match[1] in self.model_tool_names() and not is_control_tool(match[1]):
+                    # Do not echo raw arguments from the exception into traces or the next prompt.
+                    self.argument_repair = {"tool": match[1], "error": {"code": "INVALID_ARGUMENTS"}}
+        elif event.get('type') == 'tool/call':
             call_id = str(data.get('callId') or '')
             if call_id not in self.engine_calls:
                 self.engine_calls[call_id] = data
@@ -162,6 +173,8 @@ class ExecutionHost:
         return all_tool_schemas()
 
     def model_tool_names(self):
+        if self.submission_only:
+            return {"submit_step_result"}
         names = {s["name"] for s in self.capabilities.tool_schemas()}
         names.add("external_task_status")
         if self.requirement.kind == "sop":
@@ -177,7 +190,7 @@ class ExecutionHost:
         except ActivationFenced:
             return False
         return bool(self.computer_use and not (
-            self.repair_only or self.control_blocked or self.waiting_external_task
+            self.submission_only or self.repair_only or self.control_blocked or self.waiting_external_task
             or self.exhausted or self.recovery_blocked
         ))
 
@@ -186,6 +199,8 @@ class ExecutionHost:
         with host._invoke_lock:
             try:
                 host.fence.check(host.slot)
+                if self.submission_only and name.removeprefix("mcp__staffdeck__") != "submit_step_result":
+                    return ModuleResult.fail("RESULT_REPAIR_ONLY", "修正步骤结果时禁止再次执行业务操作。"), None
                 if self.repair_only:
                     return ModuleResult.fail('RESULT_REPAIR_ONLY', '当前仅修正结果，不允许调用业务能力。'), None
                 if self.control_blocked:

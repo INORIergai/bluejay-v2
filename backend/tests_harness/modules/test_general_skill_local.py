@@ -65,6 +65,10 @@ class _FakeHost:
         self._workspace = workspace
         self.workspace_calls = 0
 
+    def sandbox(self, ctx):
+        # This fixture exercises the local workspace fallback.
+        return None
+
     def _deps(self) -> FacadeDeps:
         return FacadeDeps(db=self.db, guard=self.guard, security_context=self.security_context, model_config=None, agent_row=self._agent_row, trace=None, remaining_seconds=self.slot.remaining_seconds)
 

@@ -1048,8 +1048,7 @@ def register_file_tools(registry: HarnessRegistry) -> HarnessRegistry:
     """Register the built-in typed filesystem tools on ``registry``."""
 
     path_contract = (
-        "Relative paths start in the current TaskFrame workspace; absolute paths and "
-        "parent-directory paths are accepted subject to host permissions and any enabled OS sandbox. "
+        "Use paths inside the current TaskFrame workspace only. No traversal or links. "
     )
 
     registry.register(

@@ -25,10 +25,11 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -146,7 +147,11 @@ def render_patch(*, mcp_url: str, persona: str = RUNTIME_PERSONA, disabled: tupl
     ]
     for row in disabled:
         lines += [f"- id: {row}", "  disabled: true", ""]
-    lines += [
+    return "\n".join(lines) + _mcp_overlay(mcp_url)
+
+
+def _mcp_overlay(mcp_url: str) -> str:
+    lines = [
         "- insert:",
         "    - id: staffdeck-capabilities",
         "      name: '@deepseek-ai/dsh-mcp-client'",
@@ -163,6 +168,39 @@ def render_patch(*, mcp_url: str, persona: str = RUNTIME_PERSONA, disabled: tupl
     return "\n".join(lines)
 
 
+def render_minimal_patch(mcp_url: str) -> str:
+    """The rc.5 minimal profile has only three native tools. Disable all three."""
+    return f"""- id: system-prompt
+  config:
+    personaPrefix: {json.dumps(RUNTIME_PERSONA, ensure_ascii=False)}
+- id: llm-deepseek
+  disabled: true
+- id: tool-fs
+  disabled: true
+- id: working-directory-context
+  disabled: true
+- id: persistent-bash
+  disabled: true
+- id: persistent-pwsh
+  disabled: true
+- insert:
+    - id: llm-pi-ai
+      name: '@deepseek-ai/dsh-llm-pi-ai'
+      config:
+        providers:
+          bluejay:
+            apiKeyEnv: STAFFDECK_MODEL_API_KEY
+            api: openai-completions
+            baseURL: !!js process.env.STAFFDECK_MODEL_BASE_URL
+            retryPolicy:
+              mode: normal
+              maxRetries: 0
+            models:
+              - id: !!js process.env.STAFFDECK_MODEL_NAME
+                contextWindow: 32768
+""" + _mcp_overlay(mcp_url)
+
+
 def materialize_home(config: HarnessV3WorkerConfig, *, mcp_url: str) -> Path:
     home = config.harness_v3_home
     home.mkdir(parents=True, exist_ok=True)
@@ -173,8 +211,30 @@ def materialize_home(config: HarnessV3WorkerConfig, *, mcp_url: str) -> Path:
     if hasattr(os, "geteuid") and home.stat().st_uid != os.geteuid():
         raise EngineStoragePermissionDenied()
     patch = home / PATCH_FILENAME
-    patch.write_text(render_patch(mcp_url=mcp_url), encoding="utf-8")
+    content = render_minimal_patch(mcp_url) if config.profile == "sdk-minimal" else render_patch(mcp_url=mcp_url)
+    if config.profile == "sdk-minimal":
+        # Resolve only the two pinned modules, never plugins installed in a writable home.
+        for package in ("llm/llm-pi-ai", "mcp/mcp-client"):
+            entry = config.harness_v3_root / "packages" / package / "lib/index.js"
+            content = content.replace("@deepseek-ai/dsh-" + package.split("/")[-1], entry.resolve().as_uri())
+    patch.write_text(content, encoding="utf-8")
     return patch
+
+
+def candidate_config(config: HarnessV3WorkerConfig, mcp_url: str, token: str) -> HarnessV3WorkerConfig:
+    """Opt in only on the verified Linux candidate and the local per-turn gateway."""
+    gateway = re.fullmatch(r"http://127[.]0[.]0[.]1:([1-9][0-9]{0,4})/mcp", mcp_url)
+    if (not gateway or int(gateway[1]) > 65535 or not token or config.extra_env
+            or config.model_base_url != mcp_url.removesuffix("/mcp") + "/v1"):
+        raise EngineUnavailable("Candidate requires the local capability and model gateway")
+    if not sys.platform.startswith("linux"):
+        raise EngineUnavailable("The candidate requires an isolated Linux worker")
+    for directory in (config.harness_v3_root, config.harness_v3_root / "apps/cli"):
+        manifest = json.loads((directory / "package.json").read_text(encoding="utf-8"))
+        if manifest.get("version") != "0.3.0-rc.5":
+            raise EngineUnavailable("Unexpected DSH candidate version")
+    return replace(config, profile="sdk-minimal", provider="bluejay", model_api_key=token,
+                   harness_v3_home=config.harness_v3_home / "rc5")
 
 
 class HarnessV3Process:
@@ -188,6 +248,9 @@ class HarnessV3Process:
 
     def __init__(self, config: HarnessV3WorkerConfig, *, activation_token: str, mcp_url: str, cwd: Path):
         config.validate()
+        candidate = os.environ.get("BLUEJAY_DSH_RC5") == "1"
+        if candidate:
+            config = candidate_config(config, mcp_url, activation_token)
         self.config = config
         self.activation_token = activation_token
         self.cwd = cwd
@@ -214,6 +277,13 @@ class HarnessV3Process:
         # *concept* to Harness v3, but the launch contract is upstream. ``bin.js`` is a Node script,
         # so the launch command is ``<node_bin> <bin.js> --profile <p> --patch <ours>`` — supplied
         # via ``_launch_args`` (the SDK uses it verbatim when present).
+        launch = (config.node_bin, str(config.bin_js), "--profile", config.profile, "--patch", str(patch))
+        if candidate:
+            node = shutil.which(config.node_bin)
+            if not node or not Path(node).is_absolute():
+                raise EngineUnavailable("The candidate needs an absolute Node executable")
+            boundary = Path(__file__).with_name("engine_exec.py")
+            launch = (sys.executable, "-I", "-S", str(boundary), node, *launch[1:])
         self.client = HarnessClient(
             HarnessConfig(
                 profile=config.profile,
@@ -223,7 +293,7 @@ class HarnessV3Process:
                 initialize_timeout_seconds=config.initialize_timeout_seconds,
                 request_timeout_seconds=config.request_timeout_seconds,
             ),
-            _launch_args=(config.node_bin, str(config.bin_js), "--profile", config.profile, "--patch", str(patch)),
+            _launch_args=launch,
         )
         self._lock = threading.Lock()
         self._initialized = False

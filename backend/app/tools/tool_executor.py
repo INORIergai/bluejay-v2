@@ -19,6 +19,7 @@ from referencing import Registry
 from referencing.exceptions import Unresolvable
 from sqlmodel import Session, select
 
+from app.skills.tool_authorization import SopToolAuthorization
 from app.agents.branching import visible_tool_rows
 from app.config import get_settings
 from app.db.models import ChatSession, ExternalBusinessTask, MCPServer, Tool, utc_now
@@ -73,6 +74,7 @@ class ToolExecutor:
         resume_step_id: str | None = None,
         timeout_seconds_override: float | None = None,
         user_id: str | None = None,
+        sop_authorization: SopToolAuthorization | None = None,
     ) -> ToolResult:
         with self.db.no_autoflush:
             tool = self.db.exec(
@@ -80,7 +82,19 @@ class ToolExecutor:
             ).first()
         if not tool:
             return self._error(tool_call.name, "NOT_FOUND", "工具不存在或未配置。")
-        denied = self.scope_error(tool, agent_id=agent_id, active_skill_id=active_skill_id)
+        if sop_authorization is not None:
+            if (
+                not active_skill_id
+                or sop_authorization.tenant_id != tenant_id
+                or sop_authorization.parent_skill_id != active_skill_id
+                or not sop_authorization.explicitly_allows(tool)
+                or not sop_authorization.permits_skill(tool)
+            ):
+                return self._error(tool.name, "NOT_ALLOWED", "当前步骤未授权该工具。")
+        denied = self.scope_error(
+            tool, agent_id=agent_id,
+            active_skill_id=active_skill_id if sop_authorization is None else None,
+        )
         if denied is not None:
             return denied
 
@@ -282,6 +296,20 @@ class ToolExecutor:
             if invocation_id
             else None
         )
+        if session_id and task_frame_id and runtime_context is None:
+            # A legacy resume can assign a new invocation ID to the same pending request.
+            pending = self.db.exec(select(ExternalBusinessTask).where(
+                ExternalBusinessTask.tenant_id == tool.tenant_id,
+                ExternalBusinessTask.tool_id == tool.id,
+                ExternalBusinessTask.user_id == user_id,
+                ExternalBusinessTask.agent_id == agent_id,
+                ExternalBusinessTask.session_id == session_id,
+                ExternalBusinessTask.task_frame_id == task_frame_id,
+                ExternalBusinessTask.status.in_(["queued", "submitting", "accepted", "working"]),
+            )).all()
+            for previous in pending:
+                if previous.request_json == arguments:
+                    return self._detached_acceptance_result(tool, previous)
         if idempotency_key:
             existing = self.db.exec(
                 select(ExternalBusinessTask).where(

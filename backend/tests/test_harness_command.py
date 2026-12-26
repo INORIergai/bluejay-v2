@@ -38,6 +38,7 @@ def test_exec_command_fails_closed_without_bubblewrap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(command_module.sys, "platform", "linux")
+    monkeypatch.setattr(command_module, "_LANDLOCK", tmp_path / "missing")
     monkeypatch.setattr(command_module.shutil, "which", lambda _name: None)
     monkeypatch.setattr(command_module, "available_backend", lambda: None)
     monkeypatch.setattr(
@@ -121,8 +122,7 @@ def test_exec_command_builds_fixed_isolated_argv_and_structured_result(
         "_bubblewrap_executable",
         lambda: "/usr/bin/bwrap",
     )
-    monkeypatch.setattr(command_module, "available_backend", lambda: "bubblewrap")
-    monkeypatch.setattr(command_module, "available_backend", lambda: None)
+    monkeypatch.setattr(command_module, "_checked_backend", lambda: "bubblewrap")
 
     def fake_run(
         argv,
@@ -153,7 +153,7 @@ def test_exec_command_builds_fixed_isolated_argv_and_structured_result(
     result = _execute(
         tmp_path,
         {
-            "command": "printf done",
+            "command": "pwd",
             "timeout_seconds": 2,
             "max_output_bytes": 512,
         },
@@ -186,44 +186,18 @@ def test_exec_command_builds_fixed_isolated_argv_and_structured_result(
         "--noprofile",
         "--norc",
         "-c",
-        "printf done",
+        "/usr/bin/pwd",
     ]
 
 
-def test_exec_command_allows_newline_separated_statements_inside_sandbox(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured: dict[str, object] = {}
-    monkeypatch.setattr(command_module, "available_backend", lambda: "bubblewrap")
-    monkeypatch.setattr(
-        command_module,
-        "_bubblewrap_executable",
-        lambda: "/usr/bin/bwrap",
-    )
+@pytest.mark.parametrize("script", ["pwd\nls", "pwd; ls", "printf done", "cat ../secret"])
+def test_exec_command_rejects_shell_before_launch(tmp_path, monkeypatch, script):
+    def unexpected_launch(*args, **kwargs):
+        pytest.fail("unapproved command reached process launcher")
 
-    def fake_run(argv, **_kwargs):
-        captured["argv"] = list(argv)
-        return command_module._BoundedProcessResult(
-            returncode=0,
-            stdout=b"one\ntwo\n",
-            stderr=b"",
-            stdout_bytes=8,
-            stderr_bytes=0,
-            timed_out=False,
-            output_truncated=False,
-            duration_ms=1,
-        )
-
-    monkeypatch.setattr(command_module, "_run_bounded_process", fake_run)
-    script = "printf 'one\\n'\nprintf 'two\\n'"
-
+    monkeypatch.setattr(command_module, "_run_bounded_process", unexpected_launch)
     result = _execute(tmp_path, {"command": script})
-
-    assert result.success is True
-    argv = captured["argv"]
-    assert isinstance(argv, list)
-    assert argv[-1] == script
+    assert not result.success and result.error.code == "COMMAND_DENIED"
 
 
 def test_non_mount_sandbox_rewrites_model_visible_workspace_paths() -> None:
@@ -748,6 +722,7 @@ def test_exec_command_output_is_capped_by_harness_result_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     observed: dict[str, int] = {}
+    monkeypatch.setattr(command_module, "_checked_backend", lambda: "bubblewrap")
     monkeypatch.setattr(
         command_module,
         "_bubblewrap_executable",
@@ -786,7 +761,7 @@ def test_exec_command_output_is_capped_by_harness_result_limit(
 
     result = _execute(
         tmp_path,
-        {"command": "sleep 2", "max_output_bytes": 4096},
+        {"command": "ls", "max_output_bytes": 4096},
         limits=limits,
     )
 

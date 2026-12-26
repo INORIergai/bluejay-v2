@@ -89,7 +89,7 @@ def test_provider_ingress_public_api_routes_match_public_api_app(module):
     from app.public_api.app import create_public_api_app
 
     sub_app = create_public_api_app()
-    paths = {getattr(r, "path", "") for r in sub_app.routes}
+    paths = set(sub_app.openapi()["paths"])
     assert "/agents/{agent_id}/runs" in paths, sorted(paths)
     assert all(not p.startswith("/api/v1") for p in paths)  # sub-app paths are relative to the mount
 

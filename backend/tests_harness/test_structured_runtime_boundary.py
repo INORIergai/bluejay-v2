@@ -37,7 +37,7 @@ def test_transport_timeout_is_not_a_schema_retry():
 def test_sop_submission_errors_do_not_consume_capability_recovery():
     slot=NS(closed=False,allowed_next_steps={'final_response'},finish=None)
     def forbid(*args): raise AssertionError('must not dispatch a business capability')
-    capabilities=NS(_invoke_lock=threading.RLock(),slot=slot,registry=None,
+    capabilities=NS(_invoke_lock=threading.RLock(),slot=slot,registry=None,pending_write_handoff=lambda ctx:None,
         fence=NS(check=lambda slot:None),results=[],citations=[],evidence=[],
         _emit=lambda *a:None,invoke_proxy=forbid)
     host=ExecutionHost(capabilities,TaskRequirement(task_frame_id='sop',kind='sop',goal='answer'))

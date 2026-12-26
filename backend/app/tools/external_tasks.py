@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import secrets
 from datetime import timedelta
 from typing import Any
@@ -413,11 +414,16 @@ def poll_due_external_tasks(db: Session, *, dispatch=None) -> int:
     ).all()
     local_count = 0
     for task in queued:
-        if dispatch is None:
-            _execute_local_task(db, task)
-            local_count += 1
-        elif dispatch(db, task.id, 'submit'):
-            local_count += 1
+        try:
+            if dispatch is None:
+                _execute_local_task(db, task)
+                local_count += 1
+            elif dispatch(db, task.id, 'submit'):
+                local_count += 1
+        except Exception:
+            db.rollback()
+            # Leave the existing lease intact. Never retry a possibly sent POST here.
+            logging.getLogger(__name__).exception("Queued task dispatch failed")
     candidates = db.exec(
         select(ExternalBusinessTask).where(
             ExternalBusinessTask.status.in_(["accepted", "working"]),

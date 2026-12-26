@@ -132,6 +132,27 @@
           <div><button id="refresh">刷新</button> <button id="exit">退出</button></div>
         </header>
         <section>
+          <h2>账号管理</h2>
+          <form id="lookup"><input name="q" placeholder="按工号、姓名或部门查找" maxlength="100"><button>查询账号</button></form>
+          <div id="matches" class="row"></div>
+          <div id="account"></div>
+          <details><summary>新增本地账号</summary>
+            <form id="new-account">
+              <input required name="employee" placeholder="工号" maxlength="64">
+              <input required name="display_name" placeholder="姓名" maxlength="80">
+              <input name="department" placeholder="部门" maxlength="100">
+              <input required name="initial" type="password" autocomplete="new-password" minlength="12" placeholder="初始密码，至少 12 位">
+              <button>创建成员</button>
+            </form>
+          </details>
+          <details><summary>批量导入与部门回填</summary>
+            <p>UTF-8 制表符分隔文件，每行依次为工号、姓名、部门，不含表头。建号每批最多 500 人，回填最多 15000 人。新账号需重置密码后登录。</p>
+            <form id="hr"><input type="file" name="batch" required accept=".tsv,.txt">
+              <label><input type="checkbox" name="only" checked>仅回填部门</label><button>预检并确认</button></form>
+            <p id="hr-result"></p>
+          </details>
+        </section>
+        <section>
           <h2>Web 交付目录</h2>
           <small>共享盘只允许在已配置的本人工号目录中新建文档，使用本人文件授权。此设置不影响桌面目录。</small>
           <form id="mount"><select id="mounts" name="name"></select><button>保存交付位置</button></form>
@@ -177,6 +198,36 @@
             /><button>导入并校验</button>
           </form>
           <small>默认启用独立员工及运行前确认。导入后可调整使用范围、员工形态和技能挂载。</small>
+        </section>
+        <section>
+          <h2>Dify 绑定核对</h2>
+          <small>按当前租户列出已有绑定。员工启用状态不代表服务可用。</small>
+          <div id="dify-inventory"></div>
+          <details id="registry"><summary>维护服务器与应用</summary>
+            <form id="register-server">
+              <input name="name" placeholder="内网服务名称" required>
+              <input name="endpoint" type="url" placeholder="服务 API 地址（含 /v1）" required>
+              <button>登记服务</button>
+            </form>
+            <div id="registered-apps" class="row"></div>
+            <form id="register-app">
+              <select name="server" id="app-server" required aria-label="内网服务"></select>
+              <input name="name" placeholder="应用名称" required>
+              <select name="mode" aria-label="应用类型">
+                <option>Chatflow</option><option>Chatbot</option><option>Agent</option><option>Workflow</option><option>Completion</option>
+              </select>
+              <input name="api_key" type="password" autocomplete="new-password" placeholder="密钥（编辑时留空保留）">
+              <input name="audience" placeholder="dept:部门,user:工号 或 *" required>
+              <label><input type="checkbox" name="enabled" checked>启用</label>
+              <label>查询权限 <select name="access"><option value="shared">应用共享</option><option value="scoped">部门或个人分权</option></select></label>
+              <div id="restricted" hidden>
+                <input name="operation" placeholder="已登记只读操作">
+                <textarea name="scopes" rows="3" placeholder='{"dept:采购":["甲"],"user:工号":["乙"]}'></textarea>
+                <small>个人设置优先。工作流须使用受限查询节点。</small>
+              </div>
+              <button>保存应用</button>
+            </form>
+          </details>
         </section>
         <section>
           <h2>应用与维护</h2>

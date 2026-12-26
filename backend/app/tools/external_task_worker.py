@@ -61,11 +61,13 @@ def start_external_task_worker() -> None:
         _thread.start()
 
 
-def stop_external_task_worker() -> None:
+def stop_external_task_worker(timeout_seconds: float | None = None) -> bool:
     _stop_event.set()
     with _lifecycle_lock:
         dispatcher, thread = _dispatcher, _thread
     if dispatcher is not None:
-        dispatcher.close()
+        # The worker waits for running offers in its finally block.
+        dispatcher.close(wait=False)
     if thread is not None and thread is not threading.current_thread():
-        thread.join()
+        thread.join(timeout_seconds)
+    return thread is None or not thread.is_alive()

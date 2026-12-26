@@ -184,6 +184,23 @@ class ModelGateway:
             "invalid_tool_arguments": invalid_arguments,
             "engine": "harness_v3",
         }
+        from fastapi import HTTPException
+        from app import bluejay_accounts
+        context = getattr(act.host, "meter_context", None)
+        if context:
+            tenant, uid, aid, bind = context
+            try:
+                span["meter_id"] = bluejay_accounts.reserve(tenant, uid, "harness", aid, bind=bind)
+            except HTTPException as exc:
+                act.host.model_error = str(exc.detail)
+                return _error(exc.status_code, "ACCOUNT_POLICY", str(exc.detail))
+
+        def finish(metrics=None):
+            nonlocal context
+            if context:
+                bluejay_accounts.settle(span["meter_id"], metrics, bind=bind)
+                context = None
+
         if trace:
             trace("llm_call_started", dict(span))
 
@@ -191,12 +208,16 @@ class ModelGateway:
         if not stream:
             try:
                 completion = await loop_run(None, adapter.complete, wire)
-            except Exception as exc:  # noqa: BLE001
+            except BaseException as exc:
+                finish()
+                if not isinstance(exc, Exception):
+                    raise
                 act.host.model_error = provider_error_message(exc)
                 if trace:
                     trace("llm_call_failed", {**span, "duration_ms": _ms(started), "error": provider_error_message(exc)})
                 return _error(502, "PROVIDER_ERROR", provider_error_message(exc))
             data = _dump(completion)
+            finish(data.get("usage"))
             if trace:
                 trace("llm_call_finished", {**span, "duration_ms": _ms(started), "status": "success", **_usage(data.get("usage"))})
             return JSONResponse(data)
@@ -204,7 +225,10 @@ class ModelGateway:
         # Streaming: pull the synchronous provider iterator on a worker thread and relay chunks as SSE.
         try:
             chunks: Iterator[Any] = await loop_run(None, adapter.stream, wire)
-        except Exception as exc:  # noqa: BLE001
+        except BaseException as exc:
+            finish()
+            if not isinstance(exc, Exception):
+                raise
             act.host.model_error = provider_error_message(exc)
             if trace:
                 trace("llm_call_failed", {**span, "duration_ms": _ms(started), "error": provider_error_message(exc)})
@@ -215,6 +239,7 @@ class ModelGateway:
             finish_reason: str | None = None
             loop = __import__("asyncio").get_running_loop()
             it = iter(chunks)
+            visible = getattr(act.host,"visible_chunks",None)
             try:
                 while True:
                     chunk = await loop.run_in_executor(None, next, it, None)
@@ -225,9 +250,17 @@ class ModelGateway:
                     if isinstance(data.get("usage"), dict):
                         usage = data["usage"]
                     for choice in data.get("choices") or []:
+                        if visible is not None and isinstance(choice,dict) and choice.get("index",0)==0:
+                            delta = choice.get("delta") or {}
+                            if isinstance(delta,dict):
+                                if delta.get("tool_calls") or delta.get("function_call"):
+                                    visible = None
+                                elif isinstance(delta.get("content"),str) and delta["content"]:
+                                    visible.put(delta["content"])
                         if isinstance(choice, dict) and choice.get("finish_reason"):
                             finish_reason = str(choice["finish_reason"])
                     yield f"data: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
+                finish(usage)
                 yield b"data: [DONE]\n\n"
                 if trace:
                     trace("llm_call_finished", {**span, "duration_ms": _ms(started), "status": "success", "finish_reason": finish_reason, **_usage(usage)})
@@ -239,6 +272,9 @@ class ModelGateway:
                     trace("llm_call_failed", {**span, "duration_ms": _ms(started), "error": detail})
                 # Mid-stream: the only thing the engine can act on is an error payload before [DONE]
                 yield f"data: {json.dumps({'error': {'code': 'PROVIDER_ERROR', 'message': detail}})}\n\n".encode()
+
+            finally:
+                finish(usage)
 
         return StreamingResponse(body_iter(), media_type="text/event-stream", headers={"cache-control": "no-cache", "x-accel-buffering": "no"})
 

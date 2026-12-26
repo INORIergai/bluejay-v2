@@ -22,9 +22,10 @@ export interface RuntimeAdapter {
   attachFile(id: string): Promise<{ name: string; bytes: Uint8Array<ArrayBuffer> } | undefined>;
   saveReply(id: string, text: string): Promise<string | undefined>;
   folderTask(id: string, title: string): Promise<DesktopTask | undefined>;
+  cancelFolder?(id: string): Promise<void>;
   runFolder(
     id: string,
-    request: { prompt: string; agent: string; model?: string },
+    request: { prompt: string; agent: string; model?: string; ordinary?: boolean },
   ): Promise<{ sid: string; file: string; reason?: string; reply: string }>;
   readSession(): string | null;
   saveSession(value: string | null): boolean;
@@ -39,7 +40,7 @@ declare global {
   }
 }
 export const desktop = typeof window === 'undefined' ? undefined : window.agentAPI;
-export type Folder = { id: string; root: string; mode?: 'readonly'|'output'|'direct'; backup?: string };
+export type Folder = { id: string; root: string; read?: 'off'|'ask'|'session'; mode?: 'readonly'|'output'|'direct'; backup?: string };
 export type Snapshot = Pick<
   DesktopTask,
   'id' | 'title' | 'state' | 'target' | 'tip' | 'patch' | 'clean'

@@ -65,7 +65,7 @@ _READ_ONLY_SYSTEM_PATHS = (
 )
 _SANDBOX_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 class ExecCommandArguments(BaseModel):
-    """Typed arguments for the isolated Bash command capability."""
+    """Arguments for an isolated read-only workspace utility."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -120,7 +120,42 @@ class _StreamCapture:
     total_bytes: int = 0
 
 
-def _checked_backend() -> str:
+_LANDLOCK = Path("/usr/local/bin/bluejay-landlock")
+_READ_COMMANDS = {"ls", "pwd", "cat", "wc", "head", "tail"}
+
+
+def _read_argv(command: str, root: Path) -> list[str]:
+    try:
+        args = shlex.split(_command_for_sandbox_workspace(command, "landlock"))
+    except ValueError as exc:
+        raise _command_denied("Invalid command quoting.") from exc
+    if not args or args[0] not in _READ_COMMANDS or re.search(r"[;&|<>\n\r`$\\]", command):
+        raise _command_denied("只允许单条只读命令 ls、pwd、cat、wc、head、tail。")
+    options = {"ls":{"-a","-l","-la","-al","-lh","-h"},"wc":{"-c","-l","-w"}}
+    for item in args[1:]:
+        if item.startswith("-"):
+            if item not in options.get(args[0],set()):
+                raise _command_denied("参数不在只读清单中。")
+            continue
+        path = Path(item)
+        if not item or path.is_absolute() or ".." in path.parts or ":" in item:
+            raise _command_denied("请使用工作区相对路径。")
+        try:
+            target = (root / path).resolve(strict=True)
+            if not target.is_relative_to(root) or not (target.is_file() or target.is_dir()):
+                raise _command_denied("无法访问此路径。")
+        except (OSError, RuntimeError) as exc:
+            raise _command_denied("路径不存在或不可读。") from exc
+    return args
+
+
+def _checked_backend(*, fixed_runner=False) -> str:
+    if not fixed_runner and sys.platform=="linux" and _LANDLOCK.is_file():
+        try:
+            subprocess.run([str(_LANDLOCK),"--probe"],check=True,capture_output=True,timeout=3,env={})
+        except (OSError,subprocess.SubprocessError) as exc:
+            raise HarnessExecutionError("SANDBOX_UNAVAILABLE","Landlock 隔离探测失败") from exc
+        return "landlock"
     backend = available_backend()
     if backend is None:
         try:
@@ -138,29 +173,15 @@ def exec_command(
     context: HarnessToolContext,
     arguments: BaseModel,
 ) -> dict[str, Any]:
-    """Execute one bounded platform-shell program in the TaskFrame workspace.
-
-    The model supplies only the shell program. Every process argument that
-    creates the sandbox is trusted and passed separately to ``subprocess``.
-    An administrator decides whether the extra OS sandbox is enabled. When it
-    is disabled, the process still receives bounded time/output and a dedicated
-    workspace, but runs directly on the host.
-    """
-
+    """Execute a fixed read-only utility inside the current TaskFrame."""
     args = _as_exec_arguments(arguments)
-    command = args.command.strip()
-    # Models use the stable /workspace alias across every sandbox backend.
-    # Normalize that one compatibility alias before validation. Other absolute
-    # paths remain unchanged and are honored according to process permissions
-    # and the administrator-selected OS sandbox policy.
-    validation_command = _command_for_sandbox_workspace(command, "unsandboxed")
-    if sys.platform == "win32":
-        _validate_windows_command(validation_command)
-    else:
-        _validate_command(validation_command)
     workspace = _prepare_workspace(context)
+    if sys.platform != "linux":
+        raise HarnessExecutionError("SANDBOX_UNAVAILABLE", "需要 Linux 只读执行环境")
+    read_args = _read_argv(args.command, workspace)
     backend = _checked_backend()
-    command = _command_for_sandbox_workspace(command, backend)
+    utility = "/usr/bin/" + read_args[0]
+    command = shlex.join([utility,*read_args[1:]])
     output_limit = min(
         args.max_output_bytes,
         max(1, context.limits.max_result_bytes // 4),
@@ -169,7 +190,10 @@ def exec_command(
     sandbox_temp: tempfile.TemporaryDirectory[str] | None = None
     sandbox_temp_path: Path | None = None
     try:
-        if backend == "srt":
+        if backend == "landlock":
+            argv = [str(_LANDLOCK), "--ro", "/usr/lib", "--ro", utility, "--ro", str(workspace),
+                    "--", utility, *read_args[1:]]
+        elif backend == "srt":
             sandbox_temp = _create_srt_temp_directory()
             sandbox_temp_path = Path(sandbox_temp.name)
             settings_path = _write_srt_settings(
@@ -263,18 +287,7 @@ def register_command_tools(registry: HarnessRegistry) -> HarnessRegistry:
 
     registry.register(
         name="exec_command",
-        description=(
-            "Run a bounded platform shell script, including multiple newline-separated "
-            "statements, inside this TaskFrame workspace. "
-            "Linux and macOS use Bash; Windows uses PowerShell. The selected OS "
-            "sandbox makes only this workspace writable and applies the tenant's "
-            "configured network policy. On Windows do not use Bash syntax (heredoc, "
-            "python3, py -3, or bash chaining); use PowerShell statements. In a "
-            "packaged Windows build, python/python3 resolve to the bundled runtime; "
-            "in source deployments, use the General Skill Python runtime. Relative "
-            "paths start in the TaskFrame workspace; absolute paths are accepted and "
-            "remain subject to OS permissions and the configured sandbox policy."
-        ),
+        description="只读工作区命令 ls、pwd、cat、wc、head、tail，仅相对路径，禁止脚本、管道、重定向与网络。",
         argument_model=ExecCommandArguments,
         handler=exec_command,
         side_effect="write",
@@ -312,7 +325,7 @@ def run_sandboxed_process(
     # ``argv`` is assembled by the trusted runner, not supplied by the model.
     # Runtime interpreters and materialized scripts are intentionally absolute
     # paths; shell command validation belongs to ``exec_command`` only.
-    backend = _checked_backend()
+    backend = _checked_backend(fixed_runner=True)
     execution = SandboxExecutionContext.create(workspace, backend)
     process_argv = execution.map_argv([str(item) for item in argv])
     process_env = execution.map_env(env, path_keys=env_path_keys)
@@ -437,7 +450,7 @@ def _reject_workspace_symlinks(root: Path) -> None:
                     metadata = path.lstat()
                 except FileNotFoundError:
                     continue
-                if stat.S_ISLNK(metadata.st_mode):
+                if stat.S_ISLNK(metadata.st_mode) or (stat.S_ISREG(metadata.st_mode) and metadata.st_nlink>1):
                     raise HarnessExecutionError(
                         "SYMLINK_NOT_ALLOWED",
                         "Symbolic links are not allowed in Harness command workspaces.",

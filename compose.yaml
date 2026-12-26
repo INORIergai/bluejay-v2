@@ -1,17 +1,21 @@
 name: bluejay
 services:
   bluejay:
-    image: ${BLUEJAY_IMAGE:-bluejay-v2:2.0.0-rc5}
+    image: ${BLUEJAY_IMAGE:-bluejay-v2:2.0.0-rc8}
     pull_policy: never
     build:
       context: .
       target: app
     environment:
+      BLUEJAY_MANAGED_SERVICES:
+      BLUEJAY_READONLY_QUERIES:
+      BLUEJAY_INTERNAL_CA:
+      BLUEJAY_DELIVERY_MOUNTS:
       BLUEJAY_INITIAL_ADMIN_PASSWORD:
       BLUEJAY_COLLABORATION_BASE_URL:
       BLUEJAY_COLLABORATION_TOKENS:
     ports:
-      - "127.0.0.1:${BLUEJAY_HOST_PORT:-8787}:8787"
+      - "${BLUEJAY_HTTP_BIND:-127.0.0.1}:${BLUEJAY_HOST_PORT:-8787}:8787"
     volumes:
       - bluejay-data:/data
     restart: "on-failure:3"

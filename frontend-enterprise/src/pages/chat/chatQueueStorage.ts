@@ -8,6 +8,7 @@ const INTERACTION_MODES = new Set<ComposerInteractionMode>(['normal', 'scheduled
 type ChatQueueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export type PreparedChatTurn = {
+  difyInputs?:Record<string,string|number>;
   queueId: string;
   conversationId: string;
   agentId: string;

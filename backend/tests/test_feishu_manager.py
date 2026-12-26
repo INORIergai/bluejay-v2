@@ -60,6 +60,8 @@ def test_manager_reconciles_pause_resume_revision_and_shutdown(tmp_path) -> None
                 tenant_id="tenant_a",
                 agent_id="agent_a",
                 channel="feishu",
+                credentials_enc="fixture",
+                config_json={"app_id": "fixture", "bot_open_id": "bot"},
                 status="active",
                 config_revision=4,
             )
@@ -111,6 +113,8 @@ def test_manager_keeps_tracking_binding_when_stop_times_out(tmp_path) -> None:
                 tenant_id="tenant_a",
                 agent_id="agent_a",
                 channel="feishu",
+                credentials_enc="fixture",
+                config_json={"app_id": "fixture", "bot_open_id": "bot"},
                 status="active",
                 config_revision=1,
             )
@@ -152,6 +156,8 @@ def test_manager_writes_disconnected_truth_and_accepts_backoff_as_stopped(tmp_pa
                 tenant_id="tenant_a",
                 agent_id="agent_a",
                 channel="feishu",
+                credentials_enc="fixture",
+                config_json={"app_id": "fixture", "bot_open_id": "bot"},
                 status="active",
                 config_revision=1,
             )
@@ -191,6 +197,8 @@ def test_pause_starts_stop_without_consuming_wait_deadline(tmp_path) -> None:
                 tenant_id="tenant_a",
                 agent_id="agent_a",
                 channel="feishu",
+                credentials_enc="fixture",
+                config_json={"app_id": "fixture", "bot_open_id": "bot"},
                 status="active",
                 config_revision=1,
             )
@@ -226,6 +234,8 @@ def test_connected_writeback_is_revision_fenced_in_single_update(tmp_path) -> No
                 tenant_id="tenant_a",
                 agent_id="agent_a",
                 channel="feishu",
+                credentials_enc="fixture",
+                config_json={"app_id": "fixture", "bot_open_id": "bot"},
                 status="active",
                 connected=False,
                 config_revision=1,

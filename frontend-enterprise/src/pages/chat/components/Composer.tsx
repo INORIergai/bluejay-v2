@@ -65,6 +65,7 @@ import {
   slashCommandQuery,
   slashMenuScrollTop,
 } from '../slashCommands';
+import {DifyFields} from "../../../DifyFields";
 import type { UseChatSession } from '../useChatSession';
 import ComputerUseApprovalCard from './ComputerUseApprovalCard';
 import SlashCommandChip from './SlashCommandChip';
@@ -316,6 +317,7 @@ export default function Composer({ chat }: { chat: UseChatSession }) {
           onDrop={handleComposerDrop}
           onSubmit={handleSubmit}
         >
+          <DifyFields form={chat.difyForm}/>
           <input
             ref={fileInputRef}
             className="hidden"

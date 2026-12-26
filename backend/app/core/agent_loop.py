@@ -205,6 +205,10 @@ class AgentLoop:
     def handle_turn(self, request: ChatTurnRequest) -> ChatTurnResponse:
         request._control_subject = getattr(self.db, "info", {}).get("staffdeck_control_subject")
         request._runtime_namespace = getattr(self.db, "info", {}).get("staffdeck_namespace", "oss-local")
+        from app.bluejay import DifyApp
+        if request.agent_id and self.db.get(DifyApp, request.agent_id):
+            from app.bluejay_dify import handle
+            return handle(self, request)
         engine = self._open_engine(request)
         chat_session: ChatSession | None = None
         user_message_id: str | None = None

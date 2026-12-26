@@ -68,6 +68,7 @@ def test_source_adapters_produce_the_same_directory_sets(monkeypatch, adapter):
         context = SourceContext('t', None, user_id='u', subject=ActorIdentity('u', 't', 'user', 'User', 'member', 'base_identity'))
         payload = LocalStaffSource(db).directory(context)
         if adapter == 'business':
+            pytest.importorskip("staffdeck_business_modules", reason="Optional enterprise adapter is not distributed in V2")
             from staffdeck_business_modules.sources import BusinessStaffSource
             from staffdeck_business_modules.configuration import BusinessSettings
             def handle(request):

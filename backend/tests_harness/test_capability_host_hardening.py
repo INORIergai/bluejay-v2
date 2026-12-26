@@ -549,6 +549,8 @@ def test_knowledge_pin_covers_all_activated_bases_and_conflicts_fail_closed(db, 
 
 
 def test_upstream_lark_cli_uses_v3_snapshot_guard_and_existing_confirmation_service(db, monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "lark_cli_enabled", True)
     from app.db.models import ChatSession
     from app.lark_cli import service
     from staffdeck_harness.composition.staff import project_staff

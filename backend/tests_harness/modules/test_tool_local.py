@@ -102,7 +102,7 @@ class _FakeExecutor:
     def __init__(self, db):
         self.db = db
 
-    def execute(self, tenant_id, tool_call, active_skill_id=None, agent_id=None, session_id=None, invocation_id=None, timeout_seconds_override=None):
+    def execute(self, tenant_id, tool_call, active_skill_id=None, agent_id=None, session_id=None, invocation_id=None, timeout_seconds_override=None, user_id=None):
         _FakeExecutor.calls.append({"tenant_id": tenant_id, "name": tool_call.name, "arguments": dict(tool_call.arguments), "active_skill_id": active_skill_id, "agent_id": agent_id, "session_id": session_id, "invocation_id": invocation_id, "timeout": timeout_seconds_override})
         return _FakeExecutor.outcome or ToolResult(tool_name=tool_call.name, success=True, data={"echo": dict(tool_call.arguments)})
 

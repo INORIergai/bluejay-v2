@@ -46,6 +46,9 @@ def require_agent_scope_viewer(
     row = db.get(AgentProfile, agent_id)
     if not row or row.tenant_id != tenant_id:
         raise HTTPException(status_code=404, detail="Agent not found")
+    from app.bluejay_accounts import hidden
+    if hidden(row, current_user.id):
+        raise HTTPException(403, "此员工不可用")
     if row.is_personal_twin and not agent_owned_by_user(row, current_user):
         raise HTTPException(status_code=403, detail="Cannot access this staff's private resources")
     if (

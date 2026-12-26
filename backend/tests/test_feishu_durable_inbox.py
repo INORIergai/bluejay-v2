@@ -309,7 +309,11 @@ def test_group_event_creates_group_session_and_preserves_sender_context(
         assert chat_session.external_conv_id == (
             "feishu_app:9:cli_app_a:tenant:12:tenant_key_a_group_oc_group"
         )
-        assert chat_session.channel_target_json == target
+        assert chat_session.channel_target_json == {
+            **target, "context_token": "om_group", "is_group": True,
+            "reply_quote": {"sender_name": "Alice", "text": "hello group"},
+            "reply_to_user_id": "ou_sender", "to_user_id": "oc_group",
+        }
         event_row = db.get(ChannelInboundEvent, staged.event_pk)
         assert event_row.status == "done"
 
@@ -379,6 +383,8 @@ def test_feishu_command_stages_notice_with_immutable_target(tmp_path) -> None:
         assert {row.kind for row in deliveries} == {"reaction_add", "notice"}
         notice = next(row for row in deliveries if row.kind == "notice")
         assert notice.target_json == {
+            "context_token": "om_message_a",
+            "to_user_id": "ou_user_a",
             "message_id": "om_help",
             "reply_in_thread": False,
             "receive_id_type": "open_id",

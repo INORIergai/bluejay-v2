@@ -2196,7 +2196,9 @@ def test_large_external_json_result_uses_sandbox_reference_and_auto_resolves(
     assert set(reference) == {"kind", "sandbox_path", "size", "sha256"}
     assert json.loads(read_result["data"]["content"]) == large_data
     assert small_result["data"] == {"ok": True}
-    assert sink_result["data"] == {"accepted": True}
+    assert sink_result["data"] == {"accepted": True}, sink_result
+    with pytest.raises(HarnessExecutionError):
+        invoker._read_json_tool_result_reference({**reference, "sha256": ""})
     assert len(sink_arguments) == 1
     assert json.loads(str(sink_arguments[0]["results_02"])) == large_data
     assert artifacts == []

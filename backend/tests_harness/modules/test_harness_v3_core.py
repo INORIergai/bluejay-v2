@@ -25,7 +25,8 @@ from staffdeck_harness.modules.taxonomy import tree
 MODULE_ID = "harness_v3.core"
 CJK = re.compile(r"[一-鿿]")
 REPO_ROOT = Path(__file__).resolve().parents[3]
-VENDORED_ENGINE = Path(os.environ["HARNESS_V3_ROOT"]) if os.environ.get("HARNESS_V3_ROOT") else REPO_ROOT / ".codex-tmp" / "harness-v3-engine" / "deepseek-harness-0.1.2-alpha.2"
+VENDORED_ENGINE = Path(os.environ.get("HARNESS_V3_ROOT") or REPO_ROOT / "harness-engine")
+ENGINE_VENDOR = REPO_ROOT / "backend/vendor/harness-v3"
 
 
 def _described(registry, module_id: str = MODULE_ID) -> dict:
@@ -87,7 +88,7 @@ def test_manifest_harness_v3_core(registry, module):
     d = _described(registry)
     assert d["kind"] == "K"
     assert d["slot"] == "runtime.kernel"
-    assert d["name"] == "Harness v3 引擎核心"
+    assert d["name"] == "StaffDeck 执行核心"
     assert d["summary"] and CJK.search(d["summary"])
     assert re.match(r"^\d+\.\d+\.\d+$", d["version"])
     assert d["contract_version"] == "v1"
@@ -104,7 +105,9 @@ def test_manifest_harness_v3_core_root_and_enabled_follow_settings(settings):
     item = reg.get(MODULE_ID)
     assert item is not None and item.enabled is True
     assert item.provider.root == "/opt/harness-v3"
-    assert [i.manifest.module_id for i in reg.providers(SlotName.RUNTIME_KERNEL)] == ["runtime.coordinator", "harness_v3.core"]
+    assert [i.manifest.module_id for i in reg.providers(SlotName.RUNTIME_KERNEL)] == [
+        "control.authentication", "runtime.coordinator", "harness_v3.core"
+    ]
 
 
 # --------------------------------------------------------------------------- 2. placement
@@ -178,9 +181,13 @@ def test_provider_harness_v3_core_version_tolerates_bad_package_json(tmp_path):
     assert HarnessV3CoreModule(str(root)).version() == "unknown", "package.json without a version → unknown"
 
 
-@pytest.mark.skipif(not (VENDORED_ENGINE / "apps" / "cli" / "package.json").is_file(), reason="vendored Harness v3 engine checkout not present")
 def test_provider_harness_v3_core_version_of_vendored_checkout():
-    assert HarnessV3CoreModule(str(VENDORED_ENGINE)).version() == "0.1.2-alpha.2"
+    if os.environ.get("BLUEJAY_DSH_RC5") == "1":
+        import runpy
+        pinned = "dsh-v" + runpy.run_path(str(ENGINE_VENDOR / "candidate.py"))["VERSION"]
+    else:
+        pinned = (ENGINE_VENDOR / "REF").read_text(encoding="utf-8").strip()
+    assert "dsh-v" + HarnessV3CoreModule(str(VENDORED_ENGINE)).version() == pinned
 
 
 def test_provider_harness_v3_core_version_is_what_the_registry_reports(settings, fake_root):

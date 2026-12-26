@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { CollaborationEntry, collaborationPath, type Seed } from './collaboration/model';
 import { authHeader, request } from './api/client';
+import {renderMarkdownBlocks} from './pages/chat/chatHelpers';
 import ManagedApps from './ManagedApps';
-import { APP_BASE } from './lib/app-path';
+import { endpoint, DifyFields, useDifyForm, downloadDify, type DifyApp } from './DifyFields';
 
 import { notify } from '@/components/ui/app-toast';
 
@@ -30,7 +31,7 @@ export default function BluejayPanel({children}: {children: ReactNode}) {
   const [board,setBoard]=useState(false);
   const [open,setOpen]=useState(false);
   const [query,setQuery]=useState('');
-  const [inputs,setInputs]=useState('{}');
+
   const [answer,setAnswer]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -56,31 +57,49 @@ export default function BluejayPanel({children}: {children: ReactNode}) {
   const [conversation,setConversation]=useState('');
   const [file,setFile]=useState<File>();
   const [downloads,setDownloads]=useState<string[]>([]);
-  const endpoint=(import.meta.env.VITE_API_BASE_URL||APP_BASE)+'/api/bluejay/dify';
-  async function download(ticket:string){
-    try{
-      const response=await fetch(endpoint+'/download',{method:'POST',headers:{...authHeader(),'Content-Type':'application/json'},body:JSON.stringify({ticket})});
-      if(!response.ok)throw Error();
-      const a=document.createElement('a');
-      a.href=URL.createObjectURL(await response.blob());a.download='Dify-result';
-      a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-    }catch{setError('文件已过期或不属于当前应用。');}
+  const [apps,setApps]=useState<DifyApp[]>([]);
+  const [aid,choose]=useState('');
+  const form=useDifyForm(aid);
+  const [managedMention,forward]=useState<typeof mention>();
+  const [expanded,expand]=useState(false);
+  function switchApp(id:string){
+    choose(id);setConversation('');setDownloads([]);setAnswer('');setFile(undefined);setQuery('');setError('');
   }
+  useEffect(()=>{
+    if(!open)return;
+    let live=true;
+    Promise.all([request<DifyApp[]>('/api/bluejay/dify/apps'),request<{apps:{name:string;policy:{employee:boolean}}[]}>('/api/bluejay/catalog')])
+      .then(([available,catalog])=>{
+        if(!live)return;
+        setApps(available);
+        if(aid&&!available.some(a=>a.id===aid))switchApp('');
+        if(!mention)return;
+        const direct=available.filter(a=>a.name===mention.name);
+        const managed=catalog.apps.filter(a=>a.policy.employee&&a.name===mention.name);
+        if(direct.length+managed.length!==1){
+          forward(undefined);switchApp('');setError('没有唯一匹配项，请按服务与应用标识手动选择。');expand(true);
+        }else if(direct.length){
+          switchApp(direct[0].id);setQuery(mention.text);expand(true);forward(undefined);
+        }else{forward(mention);expand(false);}
+        mentionApp(undefined);
+      }).catch(()=>{if(live)setError('暂时无法加载应用，请刷新。')});
+    return ()=>{live=false};
+  },[open,mention]);
   async function send(){
     setBusy(true);setAnswer('');setError('');
     try {
       setDownloads([]);
       let attachment='';
-      const form=JSON.parse(inputs);
+
       if(file){
         const data=new FormData();data.set('file',file);
-        const upload=await fetch(endpoint+'/upload',{method:'POST',headers:authHeader(),body:data});
+        const upload=await fetch(endpoint+'/upload?agent_id='+encodeURIComponent(aid),{method:'POST',headers:authHeader(),body:data});
         if(!upload.ok){setError('上传失败，请检查文件类型和大小（最多 10 MB）。');return;}
         attachment=(await upload.json()).attachment;
       }
       const response=await fetch(endpoint,{
         method:'POST',headers:{...authHeader(),'Content-Type':'application/json'},
-        body:JSON.stringify({query,inputs:form,conversation,attachment})
+        body:JSON.stringify({query,inputs:form.inputs,conversation,attachment,agent_id:aid})
       });
       if(!response.ok||!response.body) throw Error();
       const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -94,11 +113,11 @@ export default function BluejayPanel({children}: {children: ReactNode}) {
         for(const line of lines){
           const event=JSON.parse(line);
           if(event.error) {setError(event.error); return;}
-          if(event.done){setConversation(event.conversation||'');setDownloads(event.files||[]);setQuery('');setFile(undefined);return;}
+          if(event.done){if(event.notice)notify.warning(event.notice);setConversation(event.conversation||'');setDownloads(event.files||[]);setQuery('');setFile(undefined);return;}
           setAnswer(old=>old+event.delta);
         }
       }
-    }catch{setError('请检查表单 JSON、登录状态和 Dify 连接。');}
+    }catch{setError('响应未确认，请核对运行记录后再试。');}
     finally{setBusy(false);}
   }
   const openBoard = useCallback((initial?: Seed) => {
@@ -121,16 +140,20 @@ export default function BluejayPanel({children}: {children: ReactNode}) {
         <button className="mr-4 text-red-700" onClick={()=>decide(item.id,'deny')}>拒绝</button>
         <button onClick={()=>decide(item.id,'allow')}>仅允许本次</button>
       </article>)}
-      <ManagedApps mention={mention}/>
-      <details><summary>RC5 兼容应用</summary>
+      <ManagedApps mention={managedMention}/>
+      <details open={expanded} onToggle={e=>expand(e.currentTarget.open)}><summary>Dify 应用</summary>
+      <select aria-label="应用" value={aid} disabled={busy} className="w-full rounded-lg border p-2" onChange={e=>switchApp(e.target.value)}>
+        <option value="">请选择应用</option>{apps.map(a=><option key={a.id} value={a.id}>{a.name} · {a.server} · {a.id.slice(-6)}</option>)}
+      </select>
+      <DifyFields form={form}/>
       {conversation&&<button disabled={busy} className="text-blue-700" onClick={()=>{setConversation('');setAnswer('');setDownloads([]);}}>结束当前会话并新建</button>}
       <textarea className="w-full rounded-lg border p-2" aria-label="任务" placeholder="交给应用员工的任务" value={query} onChange={e=>setQuery(e.target.value)}/>
-      <label>表单参数 JSON<input className="w-full rounded-lg border p-2" value={inputs} onChange={e=>setInputs(e.target.value)}/></label>
+
       <input aria-label="附加文件" className="w-full" type="file" key={file?.name||'empty'} disabled={busy} onChange={e=>setFile(e.target.files?.[0])}/>
       {file&&<button onClick={()=>setFile(undefined)}>移除 {file.name}</button>}
-      {downloads.map((ticket,i)=><button key={ticket} className="block text-blue-700" onClick={()=>download(ticket)}>下载结果文件 {i+1}</button>)}
-      <button disabled={busy||!query.trim()} className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50" onClick={send}>{busy?'执行中…':'发送'}</button>
-      <p role="status" className="whitespace-pre-wrap">{answer}</p>
+      {downloads.map((ticket,i)=><button key={ticket} className="block text-blue-700" onClick={()=>downloadDify(aid,ticket)}>下载结果文件 {i+1}</button>)}
+      <button disabled={busy||!aid||!!form.error||!query.trim()} className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50" onClick={send}>{busy?'执行中…':'发送'}</button>
+      <div role="status" className="bj-document">{renderMarkdownBlocks(answer,true,{offline:true})}</div>
       </details>
       {error&&<p role="alert" className="text-red-700">{error}</p>}
     </section>}

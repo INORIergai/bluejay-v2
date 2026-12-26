@@ -101,7 +101,11 @@ def test_expanded_staffdeck_skills_match_runtime_schema() -> None:
         "agent_skill_branch_versions",
     ):
         rows = data[key]
-        assert len(rows) == len(EXPECTED_EXPANDED_EMPLOYEE_PROFILES)
+        ids = {row["content_json"]["skill_id"] for row in rows}
+        staff_ids = {row["content_json"]["skill_id"] for row in data["agent_skill_branches"]}
+        assert len(staff_ids) == len(EXPECTED_EXPANDED_EMPLOYEE_PROFILES)
+        assert len(ids) == len(rows)
+        assert ids == (staff_ids if key.startswith("agent_") else staff_ids | {"lark_approval_submit"})
         for row in rows:
             SkillCard.model_validate(row["content_json"])
 

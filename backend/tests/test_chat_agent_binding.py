@@ -588,6 +588,7 @@ def _test_engine():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+    import app.bluejay  # noqa: F401 - register DifyApp as in init_db
     SQLModel.metadata.create_all(engine)
     return engine
 

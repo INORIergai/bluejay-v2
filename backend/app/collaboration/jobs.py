@@ -207,6 +207,7 @@ def revision_data(db: Session, user: User, source: str, change: Revision):
 def submit(db: Session, user: User, body: Create | Revision, source: str | None = None) -> dict:
     from .runner import run
 
+    from app.bluejay_accounts import check
     tid = area_id(user)
     key = "collab_" + digest(tid, body.request_id)[:32]
     fingerprint = digest(source, body.model_dump())
@@ -216,6 +217,7 @@ def submit(db: Session, user: User, body: Create | Revision, source: str | None 
     else:
         request, reused, revision = body, {}, None
 
+    check(db, user, OFFICE)
     # Serialize admission on a private team row, including concurrent first requests.
     for attempt in range(2):
         try:
@@ -358,6 +360,7 @@ def account(db: Session, root: TeamTask, task: TeamTask, tokens: int | None):
             event_type="llm_call_finished",
             payload_json={
                 "operation": "bluejay.collaboration",
+                "meter_id": task.report_json.get("meter_id"),
                 "task_id": task.id,
                 "agent_id": task.assignee_agent_id,
                 "total_tokens": tokens,

@@ -574,7 +574,10 @@ def _validate_stdio_launch(command: list[str], cwd: str | None) -> None:
 def _mcp_http_client(config: dict[str, Any], timeout: float | httpx.Timeout) -> httpx.Client:
     admit = config.get("_oauth_admit")
     if admit is None:
-        return httpx.Client(timeout=timeout, trust_env=not config.get("_managed", False))
+        if config.get("_managed"):
+            from app.bluejay_trust import verify
+            return httpx.Client(timeout=timeout, trust_env=False, verify=verify())
+        return httpx.Client(timeout=timeout)
     from app.tools.mcp_oauth_http import oauth_http_client
 
     return oauth_http_client(timeout=timeout, resource=config["url"], admit=admit)

@@ -157,6 +157,13 @@ def normalize_wechat_kf_message(
     )
 
 
+def _attachment_type(filename: str) -> str | None:
+    # Minimal offline images may lack /etc/mime.types.
+    if filename.lower().endswith(".docx"):
+        return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    return mimetypes.guess_type(filename)[0]
+
+
 def _wechat_kf_attachments(
     raw: dict[str, Any], message_id: str, msg_type: str
 ) -> list[ChannelInboundAttachment]:
@@ -186,7 +193,7 @@ def _wechat_kf_attachments(
         or f"{message_id}.bin"
     ).strip()
     content_type = str(info.get("content_type") or info.get("mime_type") or "").strip()
-    content_type = content_type or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    content_type = content_type or _attachment_type(filename) or "application/octet-stream"
     return [
         ChannelInboundAttachment(
             media_id=media_id,
@@ -300,7 +307,7 @@ class WeChatKfAdapter:
                     attachment.content_type = content_type.split(";", 1)[0].strip()
                 elif attachment.filename:
                     attachment.content_type = (
-                        mimetypes.guess_type(attachment.filename)[0]
+                        _attachment_type(attachment.filename)
                         or attachment.content_type
                     )
                 content_length = int(response.headers.get("content-length") or 0)

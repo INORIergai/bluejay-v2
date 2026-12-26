@@ -101,6 +101,9 @@ class LocalStaffSource:
         if agent is not None and (agent.tenant_id != context.tenant_id or
                                  (agent.status != "active" and not context.resource_config.get('include_inactive'))):
             raise PermissionDenied("target Staff unavailable")
+        from app.bluejay_accounts import hidden
+        if agent and context.user_id and hidden(agent, context.user_id):
+            raise PermissionDenied("target Staff unavailable")
         ref = agent_ref(agent) if agent else ResourceRef(
             "agent", f"{context.tenant_id}:overall", context.tenant_id,
             {"is_overall": True},

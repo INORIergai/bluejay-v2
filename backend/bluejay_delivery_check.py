@@ -276,6 +276,12 @@ def run(c):
                 headers=headers,
             )
             assert "核对数据" in preview.text, preview.text[:100]
+            from openpyxl import load_workbook
+            workbook = load_workbook(BytesIO(got["weekly.xlsx"]), read_only=True, data_only=True)
+            try:
+                assert any("核对数据" in row for row in workbook.active.values)
+            finally:
+                workbook.close()
             document = Document(BytesIO(got["weekly.docx"]))
             assert (
                 document.tables[0].cell(1, 0).text == "核对数据"

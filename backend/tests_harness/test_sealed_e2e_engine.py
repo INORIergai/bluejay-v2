@@ -31,7 +31,7 @@ from app.knowledge.service import KnowledgeService
 from app.security.encryption import encrypt_secret
 from app.session.session_schema import ChatTurnRequest
 
-HARNESS_V3_ROOT = os.environ.get("HARNESS_V3_ROOT") or str(Path(__file__).resolve().parents[2] / ".codex-tmp" / "harness-v3-engine" / "deepseek-harness-0.1.2-alpha.2")
+HARNESS_V3_ROOT = os.environ.get("HARNESS_V3_ROOT") or str(Path(__file__).resolve().parents[2] / "harness-engine")
 
 pytestmark = [
     pytest.mark.skipif(not Path(HARNESS_V3_ROOT, "apps", "cli", "lib", "bin.js").exists(), reason="Harness v3 engine checkout not built at HARNESS_V3_ROOT"),
@@ -149,6 +149,7 @@ def db(tmp_path, monkeypatch):
     # Real MCP/model callbacks run on different threads: use production-like independent
     # connections, not a StaticPool sharing one SQLite connection across all callbacks.
     engine = create_engine(f"sqlite:///{tmp_path / 'sealed.db'}", connect_args={"check_same_thread": False})
+    import app.bluejay  # noqa: F401 - register Dify, quota and metering tables
     SQLModel.metadata.create_all(engine)
     with Session(engine) as s:
         yield s
@@ -218,6 +219,10 @@ def test_sealed_turn_on_real_engine_with_scripted_model(db: Session, fake_model,
     # Every model call went through the bridge's gateway to the fake (the API key it saw is the
     # activation token, never the ModelConfig key) and both phases ran on the engine.
     ops = [r for r in model.requests]
+    exposed = {tool["function"]["name"] for op in ops for tool in op.get("tools", [])}
+    print(f"Engine exposed {len(exposed)} tools: {sorted(exposed)}")
+    assert "mcp__staffdeck__knowledge_search" in exposed
+    assert all(name.startswith("mcp__staffdeck__") for name in exposed)
     assert len(ops) >= 3, f"expected plan + step + finish calls, got {len(ops)}"
     assert all("fake-key" not in json.dumps(r) for r in ops)
     assert all(not any("submit_step_result" in tool["function"]["name"] or "finish_task" in tool["function"]["name"] for tool in request.get("tools", [])) for request in ops)
@@ -255,6 +260,8 @@ def test_real_engine_repairs_bad_tool_json_without_replaying_business_action(db,
         return ToolResult(tool_name=row.name, success=True, data={"submitted":True})
     monkeypatch.setattr("app.tools.tool_executor.ToolExecutor.execute_sync_http", execute)
     original = model.reply
+    # Avoid lazy ORM reads from the model HTTP thread during a commit.
+    tool_id = tool.id
     phase_calls = []
     def scripted(body):
         text = json.dumps(body.get("messages", []), ensure_ascii=False)
@@ -267,7 +274,7 @@ def test_real_engine_repairs_bad_tool_json_without_replaying_business_action(db,
         if submitted:
             return [_chunk(cid, {"role":"assistant", "content":"提交成功。"}), _chunk(cid, {}, "stop")]
         if len(phase_calls) == 1 or repairing:
-            args = json.dumps({"tool_id":tool.id,"arguments":{"value":"once"}}) if repairing else '{"tool_id":'
+            args = json.dumps({"tool_id":tool_id,"arguments":{"value":"once"}}) if repairing else '{"tool_id":'
             return [_chunk(cid, {"role":"assistant","tool_calls":[{"index":0,"id":"fixed-call" if repairing else "bad-call",
                 "type":"function","function":{"name":"mcp__staffdeck__tool_invoke","arguments":args}}]}), _chunk(cid, {}, "tool_calls")]
         return [_chunk(cid, {"role":"assistant", "content":"参数错误，无法提交。"}), _chunk(cid, {}, "stop")]
@@ -318,12 +325,13 @@ def test_async_sop_waits_then_resumes_same_checkpoint_without_resubmission(db, f
         return TurnPlan(decision=decision, task_frames=[PlannedTaskFrame(task_id="async-frame", kind="sop",
             decision=decision, target_skill_id=sop.skill_id, target_step_id="invoke")])
     monkeypatch.setattr(EngineTurnPlanner, "plan", plan)
+    tool_id = tool.id
     def reply(body):
         model.requests.append(body)
         text = json.dumps(body.get("messages", []), ensure_ascii=False)
         done = "ASYNC-COMPLETE-NONCE" in text
         name = "submit_step_result" if done else "tool_invoke"
-        args = {"status":"completed", "reply_fragment":"ASYNC-COMPLETE-NONCE 已完成"} if done else {"tool_id":tool.id,"arguments":{}}
+        args = {"status":"completed", "reply_fragment":"ASYNC-COMPLETE-NONCE 已完成"} if done else {"tool_id":tool_id,"arguments":{}}
         if any(m.get("role")=="tool" and m.get("tool_call_id")=="finish-async" for m in body.get("messages", [])):
             return [_chunk("end", {"content":"ASYNC-COMPLETE-NONCE 已完成"}), _chunk("end", {}, "stop")]
         return [_chunk("async", {"tool_calls":[{"index":0,"id":"finish-async" if done else "submit-async","type":"function",
@@ -472,7 +480,7 @@ def test_real_engine_uses_external_staff_and_catalog_without_local_resource_rows
     assert db.exec(select(KnowledgeBase)).all() == []
 
 
-@pytest.mark.parametrize("native", [False, True])
+@pytest.mark.parametrize("native", [False, True] + (["delayed"] if os.getenv("BLUEJAY_DSH_RC5")=="1" else []))
 def test_web_sse_entry_projects_only_public_reply_before_completion(db, fake_model, monkeypatch, native):
     """Exercise chat_stream's actual background worker and persisted SSE relay, not a sink stub."""
     import asyncio
@@ -481,7 +489,23 @@ def test_web_sse_entry_projects_only_public_reply_before_completion(db, fake_mod
 
     model, base = fake_model
     agent, user = _seed(db, base)
-    if native:
+    first_seen = threading.Event()
+    before_completion = []
+    if native == "delayed":
+        original = model.reply
+
+        def slow_reply(body):
+            if "TurnPlanner" in json.dumps(body.get("messages"), ensure_ascii=False):
+                return original(body)
+
+            def generate():
+                yield _chunk("slow", {"role": "assistant", "content": "退货期限"})
+                before_completion.append(first_seen.wait(5))
+                yield _chunk("slow", {"content": "为七天。"})
+                yield _chunk("slow", {}, "stop")
+            return generate()
+        model.reply = slow_reply
+    elif native:
         original = model.reply
 
         def reply(body):
@@ -500,9 +524,16 @@ def test_web_sse_entry_projects_only_public_reply_before_completion(db, fake_mod
     ), current_user=user, db=db)
 
     async def consume():
-        return [part async for part in response.body_iterator]
+        parts = []
+        async for part in response.body_iterator:
+            parts.append(part)
+            if "event: stream_delta" in str(part):
+                first_seen.set()
+        return parts
 
     chunks = asyncio.run(consume())
+    if native == "delayed":
+        assert before_completion and all(before_completion), "Provider ended before visible SSE"
     frames = []
     for chunk in chunks:
         block = chunk.decode() if isinstance(chunk, bytes) else chunk
@@ -524,7 +555,10 @@ def test_web_sse_entry_projects_only_public_reply_before_completion(db, fake_mod
     deltas = [r for r in rows if r.event_type == "stream_delta"]
     finished = next(r for r in rows if r.event_type == "task_frame_finished")
     assert deltas
-    if native:
+    if native == "delayed":
+        assert public == "退货期限为七天。"
+        assert len(deltas) >= 2
+    elif native:
         assert public == "请补充订单日期。"
         assert len(deltas) == 1
     else:
@@ -656,6 +690,7 @@ def test_real_skill_test_modes_use_one_v3_chain_and_never_legacy_runner(db, fake
     db.commit()
     ensure_private_resource_binding(db, "tenant_demo", agent.id, "general_skill", skill.id)
     db.commit()
+    skill_id = skill.id
 
     def retired(*a, **k):
         raise AssertionError("GeneralSkillRunner cannot be used by either endpoint")
@@ -671,7 +706,7 @@ def test_real_skill_test_modes_use_one_v3_chain_and_never_legacy_runner(db, fake
         if not any(m.get("role") == "tool" for m in body["messages"]):
             return [_chunk("skill", {"tool_calls": [{"index": 0, "id": "skill-read", "type": "function",
                 "function": {"name": "mcp__staffdeck__general_skill_read",
-                    "arguments": json.dumps({"skill_id": skill.id, "query": "follow instructions"})}}]}),
+                    "arguments": json.dumps({"skill_id": skill_id, "query": "follow instructions"})}}]}),
                     _chunk("skill", {}, "tool_calls")]
         return [_chunk("reply", {"content": "SKILL-V3-OK"}), _chunk("reply", {}, "stop")]
 
@@ -749,6 +784,7 @@ def test_sop_tool_receipt_survives_next_node_serialization(db, fake_model, monke
     for kind, identifier in (("tool",tool.id),("skill",sop.id)):
         ensure_private_resource_binding(db,user.tenant_id,agent.id,kind,identifier)
     db.commit()
+    tool_id = tool.id
     calls=[]
     final_phases=[]
     script_trace=[]
@@ -766,8 +802,17 @@ def test_sop_tool_receipt_survives_next_node_serialization(db, fake_model, monke
         model.requests.append(body)
         messages=body.get("messages",[])
         tool_receipts.extend(m.get('content') for m in messages if m.get('role') == 'tool' and m.get('tool_call_id') == 'tool-call')
-        repair_input = next((m.get('content') for m in messages if isinstance(m.get('content'),str)
-            and '"phase": "sop_result_repair"' in m['content']),None)
+        # pi-ai sends a list of OpenAI text parts, RC7 used a single string.
+        def text_parts(content):
+            if isinstance(content, str):
+                yield content
+            elif isinstance(content, list):
+                for part in content:
+                    if isinstance(part, dict) and part.get("type") == "text":
+                        yield part["text"]
+
+        repair_input = next((text for m in messages for text in text_parts(m.get("content"))
+                             if '"phase": "sop_result_repair"' in text), None)
         if repair_input:
             assert not body.get('tools'), 'Dedicated repair must expose no business tools'
             payload=json.loads(repair_input[repair_input.index('{"phase": "sop_result_repair"'):])
@@ -789,7 +834,7 @@ def test_sop_tool_receipt_survives_next_node_serialization(db, fake_model, monke
         last_call = messages[-1].get("tool_call_id") if messages else None
         if submission_mode == "late_repeat" and last_call == "submit-next":
             return call(
-                "mcp__staffdeck__tool_invoke", {"tool_id": tool.id, "arguments": {}},
+                "mcp__staffdeck__tool_invoke", {"tool_id": tool_id, "arguments": {}},
                 "repeat-after-completion",
             )
         if last_call == "repeat-after-completion":
@@ -813,7 +858,7 @@ def test_sop_tool_receipt_survives_next_node_serialization(db, fake_model, monke
                 chunks[0]['choices'][0]['delta']['tool_calls'][0]['function']['arguments']='{"status":"completed","reply_fragment":"done","next_step_id": reply}'
                 return chunks
             return call("mcp__staffdeck__submit_step_result",{"status":"completed","next_step_id":"reply","reply_fragment":"tool done"},"submit-next")
-        return call("mcp__staffdeck__tool_invoke",{"tool_id":tool.id,"arguments":{}},"tool-call")
+        return call("mcp__staffdeck__tool_invoke",{"tool_id":tool_id,"arguments":{}},"tool-call")
     model.reply=reply
     response=AgentLoop(db).handle_turn(ChatTurnRequest(tenant_id=user.tenant_id,agent_id=agent.id,user_id=user.id,
         message="/sop receipt-flow check receipt continuation",client_turn_id="receipt-test"))
@@ -1121,6 +1166,7 @@ def test_guarded_sop_stops_after_ambiguous_write_without_trying_a_second_tool(db
 
     monkeypatch.setattr("app.tools.tool_executor.ToolExecutor.execute_sync_http", execute)
     monkeypatch.setattr(EngineTurnPlanner, "plan", plan)
+    tool_ids = [tool.id for tool in tools]
 
     def reply(body):
         model.requests.append(body)
@@ -1134,7 +1180,7 @@ def test_guarded_sop_stops_after_ambiguous_write_without_trying_a_second_tool(db
         call = {"index": 0, "id": "alternate-call" if attempted else "original-call",
                 "type": "function", "function": {
                     "name": "mcp__staffdeck__tool_invoke",
-                    "arguments": json.dumps({"tool_id": tools[int(attempted)].id, "arguments": {}}),
+                    "arguments": json.dumps({"tool_id": tool_ids[int(attempted)], "arguments": {}}),
                 }}
         return [_chunk("submit", {"tool_calls": [call]}), _chunk("submit", {}, "tool_calls")]
 
@@ -1151,3 +1197,134 @@ def test_guarded_sop_stops_after_ambiguous_write_without_trying_a_second_tool(db
     assert db.exec(select(HarnessTaskFrameRecord)).one().status == "handoff"
     assert db.exec(select(HarnessInvocationRecord)).one().status == "outcome_unknown"
     assert "可能已执行" in response.reply
+
+def test_sealed_workspace_read_and_denial(db, fake_model, monkeypatch):
+    """Only the model and synthetic file contents are fixtures. Keep the actual guard and ledger."""
+    from app.db.models import AgentEvent
+    from staffdeck_harness.capabilities.facade import SandboxFacade
+
+    model, base = fake_model
+    agent, user = _seed(db, base)
+    initialize = SandboxFacade.__init__
+
+    def provision(self, *args, **kwargs):
+        initialize(self, *args, **kwargs)
+        (self.workspace_root / "public.txt").write_text("visible-marker", encoding="utf-8")
+        (self.workspace_root.parent / "private.txt").write_text("outside-marker", encoding="utf-8")
+
+    monkeypatch.setattr(SandboxFacade, "__init__", provision)
+    original = model.reply
+    results = {}
+
+    def reply(body):
+        if "TurnPlanner" in json.dumps(body.get("messages")):
+            return original(body)
+        model.requests.append(body)
+        for message in body["messages"]:
+            if message.get("role") == "tool":
+                results[message["tool_call_id"]] = message["content"]
+        if "outside" in results:
+            return [_chunk("final", {"content": "已核对工作区。"}), _chunk("final", {}, "stop")]
+        cid, path = ("outside", "../private.txt") if "inside" in results else ("inside", "public.txt")
+        args = {"tool": "read_file", "arguments": {"path": path}}
+        call = {"index": 0, "id": cid, "type": "function", "function": {
+            "name": "mcp__staffdeck__sandbox_execute", "arguments": json.dumps(args)}}
+        return [_chunk(cid, {"tool_calls": [call]}), _chunk(cid, {}, "tool_calls", {
+            "prompt_tokens": 20, "completion_tokens": 8, "total_tokens": 28})]
+
+    model.reply = reply
+    response = AgentLoop(db).handle_turn(ChatTurnRequest(
+        tenant_id=user.tenant_id, agent_id=agent.id, user_id=user.id,
+        message="核对工作区文件", client_turn_id="workspace-check"))
+    assert response.runtime_error_code is None, response.reply
+    assert "visible-marker" in results["inside"], results
+    assert "outside-marker" not in json.dumps(model.requests)
+    denied = json.loads(results["outside"].removeprefix("Error: "))
+    assert not denied["success"] and denied["error"]["code"]
+    rows = db.exec(select(AgentEvent).where(AgentEvent.session_id == response.session_id)).all()
+    usage = [row.payload_json for row in rows if row.event_type == "llm_call_finished"]
+    assert any(u.get("total_tokens") == 28 for u in usage), [u.keys() for u in usage]
+
+
+def test_sealed_cancel_discards_active_worker(db, fake_model):
+    from app.core.agent_loop import CANCELLED_ASSISTANT_REPLY
+    from app.core.cancellation import cancel_chat_turn
+    from app.db.models import ChatSession
+
+    model, base = fake_model
+    agent, user = _seed(db, base)
+    sid = "session_cancel_test"
+    db.add(ChatSession(id=sid, tenant_id=user.tenant_id, agent_id=agent.id, user_id=user.id))
+    db.commit()
+    original = model.reply
+    cancelled = threading.Event()
+
+    def reply(body):
+        if body.get("tools") and not cancelled.is_set():
+            cancel_chat_turn(sid, "cancel-now")
+            cancelled.set()
+        return original(body)
+
+    model.reply = reply
+    loop = AgentLoop(db)
+    request = ChatTurnRequest(tenant_id=user.tenant_id, agent_id=agent.id, user_id=user.id,
+                              session_id=sid, message="退货期限是几天？", client_turn_id="cancel-now")
+    response = loop.handle_turn(request)
+    assert cancelled.is_set() and response.reply == CANCELLED_ASSISTANT_REPLY, response.reply
+    assert not db.exec(select(HarnessInvocationRecord)).all()
+    model.reply = original
+    resumed = loop.handle_turn(request.model_copy(update={"client_turn_id": "after-cancel"}))
+    assert resumed.runtime_error_code is None and "[1]" in resumed.reply, resumed.reply
+
+
+def test_bluejay_workspace_ten_actions(db, fake_model, monkeypatch):
+    """A real engine, ten distinct action requests, then a denied traversal."""
+    import hashlib
+    from app.db.models import AgentEvent
+
+    model, base = fake_model
+    agent, user = _seed(db, base)
+    agent.harness_max_actions = 20
+    db.add(agent)
+    db.commit()
+    plan = [
+        ("mkdir", {"path":"report"}),
+        ("write_file", {"path":"report/item.txt","content":"original"}),
+        ("list_directory", {"path":"report"}),
+        ("glob", {"pattern":"report/*.txt"}),
+        ("grep", {"pattern":"original"}),
+        ("file_info", {"path":"report/item.txt"}),
+        ("read_file", {"path":"report/item.txt"}),
+        ("apply_patch", {"path":"report/item.txt","old_text":"original","new_text":"revised",
+                         "expected_sha256":hashlib.sha256(b"original").hexdigest()}),
+        ("grep", {"pattern":"revised"}),
+        ("read_file", {"path":"report/item.txt"}),
+        ("read_file", {"path":"../outside"}),
+    ]
+    original = model.reply
+    calls = []
+    observed = []
+    def reply(body):
+        if not body.get("tools"):
+            return original(body)
+        observed.append({tool["function"]["name"] for tool in body["tools"]})
+        if len(calls)==len(plan):
+            return [_chunk("done", {"role":"assistant","content":"已完成受控验证。"}),_chunk("done",{},"stop")]
+        name, args = plan[len(calls)]
+        calls.append(name)
+        cid=f"workspace-{len(calls)}"
+        return [_chunk(cid,{"role":"assistant","tool_calls":[{"index":0,"id":cid,
+                "type":"function","function":{"name":"mcp__staffdeck__"+name,"arguments":json.dumps(args)}}]}),
+                _chunk(cid,{},"tool_calls")]
+    monkeypatch.setattr(model,"reply",reply)
+    result=AgentLoop(db).handle_turn(ChatTurnRequest(tenant_id=user.tenant_id, agent_id=agent.id,
+        user_id=user.id, message="验证工作区文件并报告结果", client_turn_id="workspace-contract"))
+    assert result.runtime_error_code is None, result.reply
+    records=db.exec(select(AgentEvent).where(AgentEvent.session_id==result.session_id,
+        AgentEvent.event_type=="harness_tool_result").order_by(AgentEvent.created_at)).all()
+    errors=[(i,r.payload_json.get("error")) for i,r in enumerate(records) if r.payload_json.get("error")]
+    print("Visible at first step",len(observed[0]),sorted(observed[0]))
+    assert len(observed[0])>=20
+    assert len(records)==len(plan), (calls,errors)
+    assert [i for i,_ in errors]==[10], errors
+    assert errors[-1][1]["code"]=="OUTSIDE_WORKSPACE"

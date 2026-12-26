@@ -1,0 +1,21 @@
+services:
+  employee-tls:
+    image: ${BLUEJAY_IMAGE:-bluejay-v2:2.0.0-rc8}
+    pull_policy: never
+    command: ["python", "bluejay_tls.py"]
+    depends_on:
+      bluejay:
+        condition: service_healthy
+    environment:
+      BLUEJAY_TLS_HOST: ${BLUEJAY_TLS_HOST:?Set the internal DNS name}
+    volumes:
+      - employee-tls:/data
+    ports:
+      - "${BLUEJAY_TLS_BIND:-127.0.0.1}:${BLUEJAY_TLS_PORT:-8443}:8443"
+    healthcheck:
+      disable: true
+    security_opt:
+      - no-new-privileges:true
+    restart: "on-failure:3"
+volumes:
+  employee-tls:

@@ -105,6 +105,8 @@ class LocalPep(PepPort):
 
     def _authorize_agent(self, ctx: SecurityContext, action: str, resource: ResourceRef) -> Decision:
         owner = _attr(resource, "owner_user_id")
+        if action not in _MANAGE_ACTIONS and (ctx.actor_user_id or ctx.principal_id) in (_attr(resource, "hidden_user_ids", ()) or ()):
+            return Decision.deny("hidden by account policy", source="OSS_LOCAL")
         if _attr(resource, "personal_twin") is True:
             if owner == ctx.principal_id:
                 return Decision.allow("personal twin owner", source="OSS_LOCAL")

@@ -13,7 +13,7 @@ Copy-Item -LiteralPath $Runtime -Destination "$dest\app" -Recurse
 Rename-Item -LiteralPath "$dest\app\electron.exe" -NewName Bluejay.exe
 $resources = "$dest\app\resources\app"
 New-Item -ItemType Directory -Path $resources | Out-Null
-foreach ($file in 'main.cjs','preload.cjs','tasks.cjs','workspace.cjs','package.json','..\LICENSE') {
+foreach ($file in 'main.cjs','connection.cjs','connect.html','connect-ui.cjs','connect-preload.cjs','preload.cjs','tasks.cjs','workspace.cjs','package.json','..\LICENSE') {
   Copy-Item -LiteralPath "$PSScriptRoot\$file" -Destination $resources
 }
 Copy-Item -LiteralPath "$PSScriptRoot\..\frontend-enterprise\dist" -Destination $resources -Recurse

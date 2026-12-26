@@ -955,6 +955,8 @@ def test_general_skill_archive_publish_and_delete_api(monkeypatch) -> None:
     def fake_run(db, slug, request):
         model_config = sys.modules[run_general_skill.__module__]._get_request_model(db, request.tenant_id, request.model_config_id)
         captured_model_ids.append(model_config.id)
+        if request._read_only:
+            read_queries.append(request.message.split(" ", 2)[2].splitlines()[0])
         return {
             "skill_slug": slug,
             "execution_trace": [],
@@ -966,17 +968,6 @@ def test_general_skill_archive_publish_and_delete_api(monkeypatch) -> None:
         }
 
     monkeypatch.setattr(sys.modules[run_general_skill.__module__], "_execute_skill_test", fake_run)
-
-    def fake_read(self, skill, query, model_config, **kwargs):  # noqa: ANN001
-        read_queries.append(query)
-        return GeneralSkillRunResponse(
-            skill_slug=skill.slug,
-            operation="read",
-            structured_result={"success": True, "operation": "read"},
-            reply=f"{query} read",
-        )
-
-    monkeypatch.setattr(GeneralSkillReader, "read", fake_read)
 
     with _test_session() as db:
         _seed_minimal_tenant(db)
@@ -1021,8 +1012,8 @@ def test_general_skill_archive_publish_and_delete_api(monkeypatch) -> None:
                 _admin_user(),
             )
         except HTTPException as error:
-            assert error.status_code == 400
-            assert "not published" in str(error.detail)
+            assert error.status_code == 404
+            assert "未发布" in str(error.detail)
         else:
             raise AssertionError("archived general skill should not run")
 
@@ -1063,8 +1054,8 @@ def test_general_skill_archive_publish_and_delete_api(monkeypatch) -> None:
             db,
             _admin_user(),
         )
-        assert read_result.operation == "read"
-        assert read_result.reply == "介绍这个 Skill read"
+        assert read_result["reply"].startswith("介绍这个 Skill\n")
+        assert "不执行脚本、业务工具或文件修改" in read_result["reply"]
         assert read_queries == ["介绍这个 Skill"]
 
         deleted = delete_general_skill(
@@ -1179,7 +1170,7 @@ async def test_general_skill_test_modes_share_the_harness_execution(monkeypatch,
         ).one()
 
     assert captured_requests
-    assert captured_requests[0].message == "/skill weather-harness 北京天气"
+    assert captured_requests[0].message == f"/skill {imported.id} 北京天气"
     assert captured_requests[0].message_visibility == "internal"
     assert debug_session.id == captured_requests[0].session_id
     if streaming:
@@ -1682,6 +1673,7 @@ def test_general_skill_runner_stops_on_non_retryable_failure(monkeypatch) -> Non
 
 
 def _seed_minimal_tenant(db: Session) -> None:
+    db.add(_admin_user())
     db.add(Tenant(id="tenant_demo", name="Demo"))
     db.add(
         User(
@@ -1729,6 +1721,7 @@ def _purchase_scene_skill() -> Skill:
 
 
 def _test_session():
+    import app.bluejay_governance  # noqa: F401 - register SkillPublication
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},

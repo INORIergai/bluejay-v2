@@ -12,7 +12,7 @@ from sqlmodel import Session, select, SQLModel, Field as Column
 from sqlalchemy.exc import IntegrityError
 
 from app.api.chat import _ensure_chat_agent_available, chat_turn
-from app.bluejay import DifyBinding, DifyInput, dify
+from app.bluejay import DifyInput, dify
 from app.db.database import get_session
 from app.db.models import (
     AgentEvent,
@@ -40,6 +40,9 @@ def owned(db, user, sid):
         or session.status == "deleted"
     ):
         raise HTTPException(404, "会话不可用")
+    from app.bluejay_dify import can_read
+    if not can_read(db,user,session):
+        raise HTTPException(404,"会话不可用")
     bind_session(db, session)
     return session
 
@@ -236,7 +239,7 @@ def dispatch(
     if source.team_id:
         raise HTTPException(403, "仅支持个人会话")
     managed = body.target.startswith("catalog:")
-    app = body.target == "dify" or managed
+    app = body.target == "dify" or body.target.startswith("dify:") or managed
     if managed:
         from app.bluejay_catalog import asset, invoke, Invocation
         application = asset(db, user, body.target.split(":", 1)[1])
@@ -244,13 +247,16 @@ def dispatch(
             raise HTTPException(403, "此应用未启用员工形态")
         target = application.employee
     elif app:
-        binding = db.get(DifyBinding, tenant)
-        if not binding:
-            raise HTTPException(409, "请先配置 Dify")
-        target = binding.agent_id
+        from app.bluejay_dify import resolve
+        aid=body.target.partition(":")[2]
+        if body.target!="dify" and not aid:
+            raise HTTPException(422,"缺少应用标识")
+        target=resolve(db,user,aid,charge=True)[0].agent_id
     else:
         target = body.target
         _ensure_chat_agent_available(db, tenant, target, user)
+    from app.bluejay_accounts import check
+    check(db, user, target)
     team_id = "team_" + identifier(tenant, owner)
     if not db.get(Team, team_id):
         db.add(
@@ -277,6 +283,9 @@ def dispatch(
         title="转交 · " + body.instruction[:42],
     )
     bind_session(db, child, created=True)
+    if app and not managed:
+        from app.bluejay_dify import Conversation
+        db.add(Conversation(session_id=child.id,owner=owner,tenant=tenant,agent_id=target,scope=resolve(db,user,target)[3]))
     task = TeamTask(
         id=key,
         tenant_id=tenant,
@@ -306,7 +315,7 @@ def dispatch(
                         raise ValueError("应用转交未完成")
                     text = outcome["answer"]
                 else:
-                    text = "".join(dify(tenant, owner, DifyInput(query=prompt)))
+                    text = "".join(dify(tenant, owner, DifyInput(query=prompt,agent_id=target)))
                 db.add(Message(tenant_id=tenant, session_id=child.id, role="user", content=prompt))
                 db.add(
                     Message(tenant_id=tenant, session_id=child.id, role="assistant", content=text)
@@ -350,6 +359,8 @@ def board(user: User = Depends(get_current_user), db: Session = Depends(get_sess
         .order_by(ChatSession.updated_at.desc())
         .limit(100)
     ).all()
+    from app.bluejay_dify import can_read
+    sessions=[s for s in sessions if can_read(db,user,s)]
     ids = [s.id for s in sessions]
     tasks = {
         t.session_id: t

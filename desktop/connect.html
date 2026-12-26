@@ -1,0 +1,15 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Bluejay · 连接服务器</title>
+<style>
+body{margin:36px;color:#182740;font:14px/1.65 "Microsoft YaHei",sans-serif}
+b{color:#2056bd;letter-spacing:1px}h1{font-size:23px;margin:16px 0 10px}
+input,button{border:1px solid #bbc9df;border-radius:8px;padding:11px 14px;font:inherit}
+input{width:100%;box-sizing:border-box;margin:6px 0 0}button{background:#245ad3;color:white;border:0;float:right}
+small{color:#51617b}p{min-height:46px;margin:8px 0;color:#984314}
+</style>
+<b>Bluejay</b><h1>连接企业服务器</h1>
+<form><label>内网服务地址<input required type="url" placeholder="https://主机名:端口" autocomplete="off"></label>
+<small>请核对 IT 提供的地址。更换服务器后需要重新登录。</small>
+<p role="status"></p><button>连接并保存</button></form>
+<script src="connect-ui.cjs"></script></html>

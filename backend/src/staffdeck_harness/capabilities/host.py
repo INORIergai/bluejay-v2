@@ -149,6 +149,29 @@ PROXY_TOOLS: dict[str, dict[str, Any]] = {
 }
 
 
+def _workspace_proxies():
+    from app.harness.command import register_command_tools
+    from app.harness.filesystem import build_file_tool_registry
+
+    registry = register_command_tools(build_file_tool_registry())
+    for tool in registry.specs():
+        if tool.name in {"move_file", "delete_file"}:
+            continue
+        schema = dict(tool.input_schema)
+        name = tool.name
+        description = tool.description
+        if name == "edit_file":
+            name = "apply_patch"
+            schema["required"] = ["path","old_text","new_text","expected_sha256"]
+            schema["properties"]["expected_sha256"] = {"type":"string","pattern":"^[0-9a-f]{64}$"}
+            description = "按 read_file 返回的 sha256 校验原文件，精确替换工作区内的一段文本。"
+        yield name, {"operation":"sandbox.execute/v1", "workspace_tool":tool.name,
+                     "description":description,"parameters":schema}
+
+
+PROXY_TOOLS.update(_workspace_proxies())
+
+
 def proxy_tool_schemas() -> list[dict[str, Any]]:
     """Every proxy tool, unfiltered.
 
@@ -256,9 +279,10 @@ class CapabilityHost:
                 continue
             if op == "tool.invoke/v1" and not allowed.get("tool"):
                 continue
-            if op == "sandbox.execute/v1" and not self.slot.snapshot.session_policy.get("sandbox_enabled") and not allowed.get("tool"):
-                # sandbox is always available to a Staff for file work; keep it.
-                pass
+            if spec.get("workspace_tool") and self.slot.snapshot.session_policy.get("read_only") and name not in {
+                "read_file", "list_directory", "glob", "grep", "file_info", "extract_document_text"
+            }:
+                continue
             out.append({"name": name, "description": spec["description"], "parameters": spec["parameters"]})
         return out
 
@@ -286,8 +310,25 @@ class CapabilityHost:
 
     # -- the funnel -------------------------------------------------------------
 
+    def _policy_error(self, ctx):
+        from fastapi import HTTPException
+        from app import bluejay_accounts as policy
+        if not getattr(self, "metered", False):
+            return None
+        with Session(self.db.get_bind()) as db:
+            user = db.get(policy.User, ctx.user_id)
+            if not user or user.tenant_id != ctx.tenant_id:
+                return ModuleResult.fail("ACCOUNT_POLICY", "账号不可用")
+            try:
+                policy.check(db, user, ctx.agent_id if db.get(policy.AgentProfile, ctx.agent_id) else None)
+            except HTTPException as exc:
+                return ModuleResult.fail("ACCOUNT_POLICY", str(exc.detail))
+        return None
+
     def invoke_proxy(self, proxy_name: str, arguments: Mapping[str, Any], ctx: InvocationContext) -> tuple[ModuleResult, Receipt | None]:
         with self._invoke_lock:
+            if denied := self._policy_error(ctx):
+                return denied, None
             return self._invoke_proxy(proxy_name, arguments, ctx)
 
     def _invoke_proxy(self, proxy_name: str, arguments: Mapping[str, Any], ctx: InvocationContext) -> tuple[ModuleResult, Receipt | None]:
@@ -383,7 +424,9 @@ class CapabilityHost:
         elif op == "general_skill.consume/v1":
             binding_id = str(args.get("skill_id") or "")
         elif op == "sandbox.execute/v1":
-            side_effecting = str(args.get("tool") or "") in {"render_office", "write_file", "exec_command", "run_skill_script", "apply_patch", "delete_file"}
+            if spec.get("workspace_tool"):
+                args = {"tool":spec["workspace_tool"], "arguments":args}
+            side_effecting = str(args.get("tool") or "") not in {"file_info","read_file","grep","glob","list_directory"}
         inv = ModuleInvocation(
             invocation_id=ctx.trace_id or f"hcall_{int(time.time()*1000)}",
             module_id=op.split(".", 1)[0],
@@ -402,6 +445,8 @@ class CapabilityHost:
         with self._invoke_lock:
             try:
                 with self.registry.work_lease() if self.registry else nullcontext():
+                    if denied := self._policy_error(inv.context):
+                        return denied, None
                     return self._invoke(inv)
             except ModuleSdkError as exc:
                 return ModuleResult.fail(exc.code, exc.message), None

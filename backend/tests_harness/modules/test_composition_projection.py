@@ -118,7 +118,7 @@ def test_provider_composition_projection_projects_agent(module, db):
     assert [(c.binding_id, c.channel, c.status) for c in staff.channels] == [("ch1", "feishu", "active")]
     assert staff.team is not None and staff.team.team_id == "team1" and staff.team.role == "member"
     assert staff.interactions == DEFAULT_INTERACTIONS
-    assert staff.ref == ResourceRef(type="agent", id="a1", tenant_id="t1", attributes={"owner_user_id": "u1", "is_overall": False, "published_to_gallery": False, "shared_user_ids": (), "status": "active"})
+    assert staff.ref == ResourceRef(type="agent", id="a1", tenant_id="t1", attributes={"owner_user_id": "u1", "hidden_user_ids": (), "personal_twin": False, "is_overall": False, "published_to_gallery": False, "shared_user_ids": (), "status": "active"})
     assert dict(staff.metadata) == {"owner_user_id": "u1"}
 
     # projection is read-only and deterministic

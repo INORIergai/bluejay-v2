@@ -484,6 +484,9 @@ class HarnessV3TaskAgent:
         host.evidence = list(context.evidence)
         restored_results = len(host.results)
         execution_host = ExecutionHost(host, requirement, max_actions=max_actions)
+        host.metered = True
+        context_ref = host._source_context()
+        execution_host.meter_context = (context_ref.tenant_id, context_ref.user_id, context_ref.staff_id, host_db.get_bind())
         execution_host.computer_use = t.computer_use if requirement.kind != "sop" else None
         self._execution_host = execution_host
         state = PipelineState(snapshot=t.snapshot, memory_context=list(t.memory_context), session_slots=dict(requirement.known_slots), active_sop_id=sop_id, active_node_id=step_id)
@@ -573,7 +576,7 @@ class HarnessV3TaskAgent:
                 repair_pool = self.runtime.acquire_process(repair_cfg, t.tenant_id, cwd=workspace)
                 runner = EnginePhaseRunner(self.runtime, repair_pool, tenant_id=t.tenant_id,
                     session_id=t.session_id, trace=host.trace, cancelled=lambda: (active() or False),
-                    deadline_monotonic=deadline)
+                    deadline_monotonic=deadline, meter_context=execution_host.meter_context)
                 nonce = uuid.uuid4().hex
                 def call(payload, attempt):
                     try:
@@ -657,6 +660,27 @@ class HarnessV3TaskAgent:
                             (execution_host.argument_repair or {}).get('phase') == 'sop_result'):
                         raise
                     outcome = ([], '', 'submission_blocked')
+                # pi-ai ends the turn before MCP receives malformed JSON. Retain the
+                # original result for checkpoint recovery, never rerun the business step.
+                if requirement.kind == "sop" and not slot.finish and not execution_host.waiting_external_task:
+                    from staffdeck_harness.bridge.session_runner import rejected_submission
+
+                    for attempt in range(execution_host.submission_recovery.max_failures):
+                        raw = rejected_submission(outcome[0])
+                        if raw is None:
+                            break
+                        execution_host.submission_only = True
+                        trace("harness_action_created", {"control": "submit_step_result", "action": "finish",
+                              "arguments": raw, "execution_engine": "harness_v3", "rejected": True})
+                        execution_host.argument_repair = {"phase": "sop_result", "tool": "submit_step_result"}
+                        if attempt + 1 == execution_host.submission_recovery.max_failures:
+                            break
+                        outcome = self._run_engine_turn(proc, engine_session, [{"type": "text",
+                            "text": "仅修正上次 submit_step_result 的 JSON 语法并提交结果，不重复任何业务操作。"}],
+                            stop_requested, trace)
+                        if slot.finish:
+                            execution_host.argument_repair = None
+                            break
                 from app.core.execution_failure import HANDOFF_CODE, NOT_SENT_CODE
 
                 blocked = execution_host.control_blocked or {}
@@ -857,9 +881,40 @@ class HarnessV3TaskAgent:
         from staffdeck_harness.bridge.control import ExecutionBudgetExceeded, EngineToolFailure
         import time
 
+        import os
+        from queue import SimpleQueue, Empty
+
+        # sdk-minimal only persists complete assistant messages. Take visible
+        # provider text from the local gateway and project it on the turn thread.
+        stream = SimpleQueue() if os.getenv("BLUEJAY_DSH_RC5") == "1" else None
+        self._execution_host.visible_chunks = stream
+        delivered = False
+
+        def drain():
+            nonlocal delivered
+            if stream is None:
+                return
+            pending = []
+            try:
+                for _ in range(2048):
+                    pending.append(stream.get_nowait())
+            except Empty:
+                pass
+            if pending:
+                delivered = True
+                trace("model_text_delta", {"content": "".join(pending), "execution_engine": "harness_v3"})
+
+        def relay(event, payload):
+            if event == "model_text_delta" and stream is not None:
+                drain()
+                if delivered:
+                    return
+            trace(event, payload)
+
         def check():
             if cancelled():
                 return True
+            drain()
             if self._execution_host.engine_failure:
                 raise EngineToolFailure(self._execution_host.engine_failure['message'])
             if self._execution_host.exhausted:
@@ -868,7 +923,7 @@ class HarnessV3TaskAgent:
                 raise TimeoutError("SOP step deadline expired")
             return False
 
-        return run_session(proc, session_id, content_blocks, check, trace,
+        return run_session(proc, session_id, content_blocks, check, relay,
                            tenant_id=self.turn.tenant_id, host_session_id=self.turn.session_id,
                            timeout_seconds=self.runtime.worker_config.request_timeout_seconds or 600,
                            on_event=self._execution_host.observe_engine_event)

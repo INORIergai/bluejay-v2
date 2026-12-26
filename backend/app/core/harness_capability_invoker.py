@@ -134,6 +134,7 @@ class HarnessCapabilityInvoker:
         register_command_tools(self._file_registry)
         register_skill_script_tools(self._file_registry)
         self._file_executor = HarnessExecutor(self._file_registry)
+        self._issued_results: dict[str, str] = {}
         self._file_context = HarnessToolContext(
             run_id=self.run_id,
             task_frame_id=task_frame_id,
@@ -1053,10 +1054,19 @@ class HarnessCapabilityInvoker:
                 retryable=exc.error.retryable,
                 details=dict(exc.error.details),
             )
+        from app.skills.tool_authorization import current_sop_tool_authorization
+
+        authorization = None
+        if self.active_skill and self.active_step_id:
+            authorization = current_sop_tool_authorization(
+                self.tenant_id, self.active_skill, self.active_step_id
+            )
         result = ToolExecutor(self.db).execute(
             self.tenant_id,
             ToolCall(name=source_tool_name, arguments=resolved_arguments),
             active_skill_id=self.active_skill_id,
+            sop_authorization=authorization,
+            user_id=self.session.user_id,
             agent_id=self.agent_id,
             session_id=self.session.id,
             invocation_id=call_id,
@@ -1169,6 +1179,8 @@ class HarnessCapabilityInvoker:
             return payload
         if len(serialized) <= _INLINE_JSON_TOOL_RESULT_MAX_CHARS:
             return payload
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,200}", call_id):
+            return _failure("INVALID_TOOL_RESULT_REFERENCE", "工具调用标识无法用于保存结果。")
         stored = self._file_executor.execute(
             self._file_context,
             HarnessToolCall(
@@ -1206,6 +1218,7 @@ class HarnessCapabilityInvoker:
             "size": stored_data.get("size"),
             "sha256": stored_data.get("sha256"),
         }
+        self._issued_results[relative_path] = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
         payload["data"] = reference
         app_descriptor = payload.get("mcp_app")
         if isinstance(app_descriptor, dict):
@@ -1283,8 +1296,14 @@ class HarnessCapabilityInvoker:
                 "INVALID_TOOL_RESULT_REFERENCE",
                 "JSON 结果引用不属于 Harness 管理的工具结果目录。",
             )
+        issued = self._issued_results.get(relative_path)
+        if not issued or reference.get("sha256") != issued:
+            raise HarnessExecutionError("INVALID_TOOL_RESULT_REFERENCE", "当前任务未签发该结果引用。")
         try:
-            opened = open_harness_artifact(self.workspace_root, relative_path)
+            opened = open_harness_artifact(
+                self.workspace_root / _INTERNAL_TOOL_RESULT_DIRECTORY,
+                relative_path[len(expected_prefix):],
+            )
         except HarnessArtifactAccessError as exc:
             raise HarnessExecutionError(
                 "TOOL_RESULT_REFERENCE_UNAVAILABLE",

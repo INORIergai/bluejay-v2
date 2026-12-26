@@ -453,7 +453,7 @@ def test_card_renders_tool_display_names_and_readable_completion_reason() -> Non
     assert "全部步骤已完成" in joined
 
 
-def test_streamer_loads_step_names_from_db() -> None:
+def test_streamer_uses_execution_step_names_instead_of_scanning_db() -> None:
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -495,6 +495,8 @@ def test_streamer_loads_step_names_from_db() -> None:
             "turn_1",
             adapter=adapter,
             db=db,
+            step_names={"skill_refund": {"collect_order_info": "收集订单信息"}},
+            tool_names={"hr.balance_query": "假期考勤查询"},
             compact_sop=False,
         )
         streamer.start()

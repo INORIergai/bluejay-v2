@@ -70,6 +70,7 @@ def agent_ref(row: AgentProfile) -> ResourceRef:
         tenant_id=row.tenant_id,
         attributes={
             "owner_user_id": meta.get("owner_user_id"),
+            "hidden_user_ids": tuple(meta.get("hidden_user_ids") or ()),
             "personal_twin": row.is_personal_twin,
             "is_overall": bool(row.is_overall),
             "published_to_gallery": meta.get("published_to_gallery") is True,

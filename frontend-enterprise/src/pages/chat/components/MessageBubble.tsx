@@ -184,7 +184,7 @@ export default function MessageBubble({ chat, item, render }: MessageBubbleProps
                     className="mt-[8px] flex items-center gap-[7px] text-[12px] text-[#6d7791]"
                   >
                     <span className="relative flex size-[7px]">
-                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#1a71ff] opacity-40" />
+                      <span className="absolute inline-flex size-full motion-safe:animate-ping rounded-full bg-[#1a71ff] opacity-40" />
                       <span className="relative inline-flex size-[7px] rounded-full bg-[#1a71ff]" />
                     </span>
                     <span>{teamProgress.statusText}</span>

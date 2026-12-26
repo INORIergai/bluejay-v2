@@ -1,9 +1,47 @@
 """Shared Harness v3 engine session transport; contains no Staff/SOP/planning business policy."""
 
 from __future__ import annotations
+from queue import Empty
 from typing import Any, Callable
 from app.core.harness_agent import HarnessExecutionCancelled
 from staffdeck_harness.events.relay import SessionEventRelay
+
+
+def rejected_submission(events: list[dict[str, Any]]) -> str | None:
+    """Only accept the provider's typed parse error, never assistant or tool text."""
+    end = next((e for e in reversed(events) if e.get("type") == "turn/end"), {})
+    reason = (end.get("data") or {}).get("reason")
+    error = reason.get("error") if isinstance(reason, dict) and reason.get("kind") == "error" else None
+    if not isinstance(error, dict) or error.get("code") != "INVALID_TOOL_ARGUMENTS":
+        return None
+    message = str(error.get("message") or "")
+    if not message.startswith('Tool call "mcp__staffdeck__submit_step_result":'):
+        return None
+    raw = message.partition("\n\nReceived arguments:\n")[2]
+    return raw or None
+
+
+def normalize_tool_result(event: dict[str, Any]) -> dict[str, Any]:
+    """Project rc.5 role=tool messages to the block shape used by RC7 consumers."""
+    if event.get("type") != "tool/result":
+        return event
+    data = event.get("data")
+    message = data.get("message") if isinstance(data, dict) else None
+    if not isinstance(message, dict) or message.get("role") != "tool":
+        return event
+    call_id = message.get("toolCallId")
+    content = message.get("content")
+    if not isinstance(call_id, str) or not call_id or not isinstance(content, list):
+        return event
+    if any(isinstance(item, dict) and item.get("type") == "tool-result" for item in content):
+        return event
+    block = {
+        "type": "tool-result",
+        "toolCallId": call_id,
+        "isError": bool(message.get("isError") or data.get("error")),
+        "content": content,
+    }
+    return {**event, "data": {**data, "message": {**message, "content": [block]}}}
 
 
 def _check_storage_error(message: str) -> None:
@@ -100,6 +138,7 @@ def _run_session(
                         ):
                             received = True
                         continue
+                    ev = normalize_tool_result(ev)
                     events.append(ev)
                     relay(ev)
                     if on_event:
@@ -120,17 +159,19 @@ def _run_session(
 
 
 def next_notification(sub: Any, *, timeout: float = 0.25) -> Any:
-    """``NotificationSubscription.next()`` with a small timeout.
-
-    Falls back to the blocking ``next()`` if the queue attribute the SDK uses is not present
-    (e.g. a newer SDK changes its internals) — the feature degrades to no early-exit, never a
-    crash.
-    """
-
+    """Bound the wait so cancellation and phase deadlines stay observable."""
+    # Both pinned SDKs use a queue containing either a notification or a
+    # terminal exception. Preserve the SDK's exception propagation.
     q = getattr(sub, "_notifications", None)
     if q is None:
-        return sub.next()
+        try:
+            return sub.next(timeout_seconds=timeout)
+        except TimeoutError:
+            return None
     try:
-        return q.get(timeout=timeout)
-    except Exception:
+        item = q.get(timeout=timeout)
+    except Empty:
         return None
+    if isinstance(item, BaseException):
+        raise item
+    return item

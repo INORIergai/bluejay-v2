@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import DocumentPreview from './DocumentPreview';
 import { PanelRight, X, FileText, Download, ArrowLeft } from 'lucide-react';
 import { api } from '@/api/client';
 import type { HarnessWorkspaceArtifact as File } from '@/types';
 import type { UseChatSession } from './useChatSession';
 import { harnessWorkspaceArtifacts } from './chatHelpers';
 import { artifactApiPath } from './components/HarnessArtifactDownloads';
+
+const PdfPreview=lazy(()=>import('./PdfPreview'));
 
 type Activity={steps:{label:string;status:string}[];jobs:{id:string;title:string;agent:string;status:string}[]};
 type Block={text?:string;style?:string;slide?:number;rows?:string[][]};
@@ -15,6 +18,7 @@ const key=(f:File)=>JSON.stringify([f.task_frame_id,f.path,f.sha256]);
 function Preview({file,url}:{file:File;url:string}){
  const ext=file.path.split('.').pop()?.toLowerCase()||'';
  const [blocks,setBlocks]=useState<Block[]>([]);
+ const [pdf,setPdf]=useState<Blob>();
  const [src,setSrc]=useState('');
  const [note,setNote]=useState('加载中…');
  const image=['png','jpg','jpeg','gif','webp'].includes(ext);
@@ -22,20 +26,21 @@ function Preview({file,url}:{file:File;url:string}){
  useEffect(()=>{
   let active=true,object='';
   async function load(){
-   if((file.size||0)>8388608)throw Error();
+   if((file.size||0)>8388608){setNote('文件超过 8 MB，请下载原件。');return;}
    if(office){
     const data=await api.get<{blocks:Block[]}>(url+'&preview=true');
     if(active)setBlocks(data.blocks);
    }else{
     const blob=await api.blob(url);
     if(!active)return;
-    if(blob.size>8388608)throw Error();
-    if(image||ext==='pdf'){
-     object=URL.createObjectURL(blob.slice(0,blob.size,image?'image/'+(ext==='jpg'?'jpeg':ext):'application/pdf'));
+    if(blob.size>8388608){setNote('文件超过 8 MB，请下载原件。');return;}
+    if(ext==='pdf')setPdf(blob);
+    else if(image){
+     object=URL.createObjectURL(blob.slice(0,blob.size,'image/'+(ext==='jpg'?'jpeg':ext)));
      setSrc(object);
-    }else if('txt md py js jsx css ts tsx html json csv sql yaml yml log xml go java rs sh'.split(' ').includes(ext)){
-     const text=await blob.slice(0,200000).text();
-     if(active)setBlocks([{text:text+(blob.size>200000?'\n…已截断':'')}]);
+    }else if('txt md markdown py js jsx css ts tsx html htm svg json csv sql yaml yml log xml go java rs sh'.split(' ').includes(ext)){
+     const text=await blob.text();
+     if(active)setBlocks([{text}]);
     }else throw Error();
    }
    if(active)setNote('');
@@ -54,9 +59,10 @@ function Preview({file,url}:{file:File;url:string}){
   <div className="mb-4 flex items-center gap-2"><FileText size={16}/><strong className="min-w-0 flex-1 truncate">{filename(file)}</strong>
   <button className="flex items-center gap-1 text-blue-700" onClick={save}><Download size={14}/>下载</button></div>
   {note&&<p role="status">{note}</p>}
-  {src&&(image?<img src={src} alt={filename(file)}/>:<iframe title="PDF 预览" src={src} className="h-[76vh] w-full"/>)}
+  {src&&<img src={src} alt={filename(file)}/>}
+  {pdf&&<Suspense fallback={<p>加载中…</p>}><PdfPreview file={pdf}/></Suspense>}
   {office&&<p className="mb-3 text-xs text-slate-500">内容摘录 · 完整排版请下载原件</p>}
-  {blocks.map((b,i)=><article key={i} className={b.slide?'mb-3 rounded-xl border bg-white p-4 shadow-sm':'mb-3'}>
+  {blocks.length>0&&'html htm svg md markdown csv json yaml yml xml'.split(' ').includes(ext)?<DocumentPreview ext={ext} text={blocks[0].text||''}/>:blocks.map((b,i)=><article key={i} className={b.slide?'mb-3 rounded-xl border bg-white p-4 shadow-sm':'mb-3'}>
    {b.slide&&<small className="text-blue-600">第 {b.slide} 页</small>}
    {b.text&&<div className={'whitespace-pre-wrap break-words '+(office?b.style?.match(/Title|Heading/)?'text-lg font-semibold text-blue-900':'leading-7':'font-mono text-xs leading-6')}>{b.text}</div>}
    {b.rows&&<div className="overflow-auto"><table className="w-full text-xs">{<tbody>{b.rows.map((r,j)=><tr key={j} className={j?'':'bg-blue-50 font-semibold'}>{r.map((v,k)=><td key={k} className="min-w-20 border border-slate-200 p-2">{v}</td>)}</tr>)}</tbody>}</table></div>}

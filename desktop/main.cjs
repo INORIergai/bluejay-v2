@@ -16,19 +16,64 @@ const { createHash } = require('node:crypto');
 const { Tasks } = require('./tasks.cjs');
 const { Workspace, readFile, output } = require('./workspace.cjs');
 
-function endpoint(value) {
-  const u = new URL(value);
-  if (
-    u.origin !== value ||
-    !(u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === '127.0.0.1'))
-  )
-    throw Error('请配置内网 HTTPS origin');
-  return u.origin;
+const {endpoint}=require('./connection.cjs');
+
+function readAddress(file) {
+  return fs.existsSync(file) ? fs.readFileSync(file,'utf8').trim() : '';
+}
+async function approve(value) {
+  const server=await endpoint(value);
+  if (server.startsWith('http:') && new URL(server).hostname!=='127.0.0.1') {
+    const choice=await dialog.showMessageBox({
+      type:'warning',message:'此连接未加密',
+      detail: server + '\n密码、会话令牌和业务文件可能被截获。请仅在受控隔离网络使用测试账号及脱敏数据。',
+      buttons:['取消','仅本次继续'],defaultId:0,cancelId:0,
+    });
+    if (choice.response!==1) throw Error('已取消明文连接');
+  }
+  return server;
+}
+async function chooseAddress(file) {
+  const wizard=new BrowserWindow({width:520,height:425,autoHideMenuBar:true,
+    webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,devTools:false,
+      preload:path.join(__dirname,'connect-preload.cjs')}});
+  wizard.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  wizard.webContents.on('will-navigate',e=>e.preventDefault());
+  const page=pathToFileURL(path.join(__dirname,'connect.html')).href;
+  return new Promise((resolve,reject)=>{
+    ipcMain.handle('connect',async(e,input)=>{
+      if(e.sender!==wizard.webContents || e.senderFrame!==wizard.webContents.mainFrame ||
+          e.senderFrame.url!==page) throw Error('来源不可信');
+      try {
+        const server=await approve(input);
+        const probe=await fetch(server+'/api/auth/me',{redirect:'error',signal:AbortSignal.timeout(8000)});
+        if (![200,401,403].includes(probe.status) || !probe.headers.get('content-type')?.includes('application/json'))
+          return '该地址未提供 Bluejay 服务';
+        fs.writeFileSync(file,String(input).trim(),{mode:0o600});
+        wizard.hide();
+        resolve({server,wizard});
+        return '';
+      } catch(error) {
+        return error.cause ? '无法建立连接，请核对地址、网络及证书。' : error.message;
+      }
+    });
+    wizard.on('closed',()=>ipcMain.removeHandler('connect'));
+    wizard.loadURL(page).catch(reject);
+  });
 }
 async function start() {
-  const server = endpoint(process.env.BLUEJAY_SERVER || 'http://127.0.0.1:8787');
-  const idp = process.env.BLUEJAY_IDP && endpoint(process.env.BLUEJAY_IDP);
   const data = app.getPath('userData');
+  const managed=readAddress(path.join(process.env.ProgramData || 'C:\\ProgramData','Bluejay','server.txt'));
+  const config=path.join(data,'server.txt');
+  const preset=managed || process.env.BLUEJAY_SERVER ||
+    (!process.argv.includes('--configure-server') && readAddress(config));
+  const {server,wizard}=preset?{server:await approve(preset)}:await chooseAddress(config);
+  const idp = process.env.BLUEJAY_IDP && await endpoint(process.env.BLUEJAY_IDP,{idp:true});
+  const previous=path.join(data,'last-origin.txt');
+  const digest=createHash('sha256').update(server).digest('hex');
+  if (readAddress(previous) && readAddress(previous)!==digest)
+    fs.rmSync(path.join(data,digest+'.bin'),{force:true});
+  fs.writeFileSync(previous,digest);
   const vault = path.join(data, createHash('sha256').update(server).digest('hex') + '.bin');
   const tasks = new Tasks(path.join(data, 'tasks.sqlite'));
   const workspace = new Workspace(tasks);
@@ -90,6 +135,7 @@ async function start() {
       devTools: false,
     },
   });
+  wizard?.destroy();
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   function trusted(e) {
     const frame = e.senderFrame;
@@ -198,6 +244,15 @@ async function start() {
       });
     },
   };
+  function activeOwner() {
+    const user = JSON.parse(read())?.user;
+    return user && JSON.stringify([server, user.tenant_id, user.id]);
+  }
+  // Cancellation must remain available while the service is offline.
+  ipcMain.handle('folder-cancel', (e, id) => {
+    if (!trusted(e) || !activeOwner()) throw Error('请登录');
+    workspace.cancel(activeOwner(), id);
+  });
   function bind(channel, fn) {
     ipcMain.handle(channel, async (e, ...args) => {
       if (!trusted(e)) throw Error('来源不可信');
@@ -223,7 +278,9 @@ async function start() {
           body: JSON.stringify({ ...body, tenant_id: user.tenant_id }),
         });
         if (!response.ok) throw Error('内网任务失败 HTTP ' + response.status);
-        return response.json();
+        const data = await response.json();
+        if (JSON.parse(read())?.token !== token) throw Error('登录状态已变化');
+        return data;
       };
       try {
         return channel === 'folder-run'
@@ -297,7 +354,7 @@ async function start() {
   });
   bind('folder-select', async (owner) => {
     const chosen = await dialog.showOpenDialog(win, {
-      title: '选择此对话的本机工作目录',
+      title: '选择工作目录（本机、映射盘或 UNC 共享的具体子目录）',
       properties: ['openDirectory'],
     });
     const folder = chosen.filePaths[0];
@@ -310,7 +367,16 @@ async function start() {
       cancelId: 3,
     });
     if (response === 3) return;
-    return workspace.grant(owner, folder, ['readonly', 'output', 'direct'][response]);
+    const choice = await dialog.showMessageBox(win, {
+      message: '普通发送时是否使用本机目录？',
+      detail: folder + '\n默认不读取。选择读取后会使用独立内网会话并按前一步授权保存结果。自动读取可将目录列表及文本发送至内网模型，请先排除敏感文件。',
+      buttons: ['不读取', '逐次确认', '仅本会话自动读取', '取消'],
+      defaultId: 0, cancelId: 3,
+    });
+    if (choice.response === 3) return;
+    if (owner !== activeOwner()) throw Error('账号已变化');
+    return workspace.grant(owner, folder, ['readonly', 'output', 'direct'][response],
+      ['off','ask','session'][choice.response]);
   });
   bind('folder-backup', async (owner, id) => {
     workspace.root(owner, id);

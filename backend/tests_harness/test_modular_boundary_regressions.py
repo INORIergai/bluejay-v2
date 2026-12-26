@@ -56,7 +56,7 @@ def test_replay_checks_current_permissions(db, monkeypatch):
     db.add(tool)
     db.commit()
     result, _ = host.invoke(replace(inv, invocation_id="i2"))
-    assert result.error["code"] == "PERMISSION_DENIED"
+    assert result.error["code"] == "RESOURCE_UNAVAILABLE"
     assert len(provider.calls) == 1
 
 
@@ -108,7 +108,7 @@ def test_provider_version_pin_is_enforced(db, monkeypatch):
     )
     result, receipt = host.invoke(inv)
     assert result.error["code"] == "PROVIDER_VERSION_CHANGED"
-    assert not provider.calls and receipt.side_effect_key is None
+    assert not provider.calls and receipt is None
 
 
 def test_nested_tool_id_cannot_replace_authorized_target(db, monkeypatch):
@@ -232,6 +232,8 @@ def test_extension_contract_reaches_provider_without_host_changes(db, monkeypatc
             return ModuleResult.ok({"forecast": "sunny"})
 
     reg = ModuleRegistry()
+    from staffdeck_harness.composition.local_sources import register_sources
+    register_sources(reg)
     reg.register_operation(
         OperationContract(
             "weather.lookup/v1",
@@ -392,7 +394,9 @@ def test_api_pep_denies_object_access_and_filters_catalog_outside_loop(db, monke
     def detail(tool_id: str):
         return {"id": tool_id}
 
-    app.include_router(router, dependencies=[Depends(module_policy("tool"))])
+    outer = APIRouter()
+    outer.include_router(router, dependencies=[Depends(module_policy("tool"))])
+    app.include_router(outer)
     app.dependency_overrides[get_session] = lambda: db
     app.dependency_overrides[get_current_user] = lambda: db.get(User, "u1")
     install_response_filters(app)
@@ -400,6 +404,10 @@ def test_api_pep_denies_object_access_and_filters_catalog_outside_loop(db, monke
     assert client.get("/tools/tool_a").status_code == 403
     assert client.get("/tools").json() == [{"id": "tool_b"}]
     assert ("tool", "view", "tool_a") in checked
+    monkeypatch.setattr(Pep, "authorize_many", lambda self, *args: [], raising=False)
+    unavailable = client.get("/tools")
+    assert unavailable.status_code == 503
+    assert "tool_a" not in unavailable.text and "tool_b" not in unavailable.text
 
 
 def test_real_handoff_paths_use_assignment_notifier_and_reply_modules(db, monkeypatch):
@@ -572,7 +580,7 @@ def test_final_reply_supervision_is_not_bypassed_by_response_synthesis(db, monke
     reg = ModuleRegistry()
     from staffdeck_harness.sop.module import SopRuntimeModule
     reg.install(manifest("sop.runtime", "SOP runtime", kind=ModuleKind.TRUSTED,
-                         slots=[SlotName.RUNTIME_SOP], provides=["sop.lifecycle/v1"]),
+                         slots=[SlotName.RUNTIME_SOP], provides=["sop.lifecycle/v2"]),
                 SopRuntimeModule(), slot=SlotName.RUNTIME_SOP)
     hook = HookContribution("turn_stopping", "review")
     reg.install(

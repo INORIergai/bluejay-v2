@@ -17,4 +17,15 @@ backend/logs
 **/.ruff_cache
 **/*.dpapi
 **/*.tar
-HANDOFF-Bluejay.md
+HANDOFF-Bluejay*.md
+bluejay_desktop_ui.html
+bluejay_v2_ui.html
+staffdeck_ai.html
+
+backend/build
+backend/*.egg-info
+backend/tests
+backend/tests_harness
+**/.cache
+**/*.bin
+**/profile-*

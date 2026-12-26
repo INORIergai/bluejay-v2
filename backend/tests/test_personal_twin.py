@@ -34,8 +34,16 @@ from staffdeck_harness.security.oss_local import LocalIdentity, LocalPep
 
 
 @pytest.fixture
+def configured_lark(monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "lark_cli_enabled", True)
+
+
+@pytest.fixture
 def db():
     engine = create_engine("sqlite://")
+    import app.bluejay  # noqa: F401 - register DifyApp as in init_db
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
         session.add_all(
@@ -146,6 +154,7 @@ def test_existing_twins_are_kept_and_block_further_creation(db: Session):
 
 def test_concurrent_twin_creations_only_commit_once(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'twins.db'}")
+    import app.bluejay  # noqa: F401 - register DifyApp as in init_db
     SQLModel.metadata.create_all(engine)
     with Session(engine) as db:
         db.add(Tenant(id="tenant_demo", name="Demo"))
@@ -254,6 +263,7 @@ def test_twin_batches_more_than_four_documents_without_dropping_any(db: Session,
     assert [item.title for item in draft.sources] == [file["name"] for file in files]
 
 
+@pytest.mark.usefixtures("configured_lark")
 def test_twin_cloud_worker_checks_selected_links_and_keeps_accepted_version(db: Session, monkeypatch):
     twin = create_twin(db)
     profile = (Path("fake-cli"), Path("owner-home"), "")
@@ -312,6 +322,7 @@ def test_twin_cloud_worker_checks_selected_links_and_keeps_accepted_version(db: 
     assert not twin_cloud.cloud_sync_state(db, twin.id)["enabled"]
 
 
+@pytest.mark.usefixtures("configured_lark")
 def test_twin_cloud_worker_distills_changes_once_and_waits_for_review(db: Session, monkeypatch):
     twin = create_twin(db)
     owner = db.get(User, "owner")
@@ -478,6 +489,7 @@ def test_twin_learns_discovered_feishu_without_pasted_links(db: Session, monkeyp
     assert len(sent) == 1
 
 
+@pytest.mark.usefixtures("configured_lark")
 def test_personal_feishu_setup_can_start_before_any_staff_or_channel_exists(db: Session, monkeypatch):
     owner = db.get(User, "owner")
     calls = []
@@ -506,6 +518,7 @@ def test_personal_feishu_setup_can_start_before_any_staff_or_channel_exists(db: 
     assert db.exec(select(AgentProfile)).all() == []
 
 
+@pytest.mark.usefixtures("configured_lark")
 def test_personal_feishu_setup_reports_a_missing_cli_separately_from_authorization(db: Session, monkeypatch):
     def missing_cli():
         raise LarkCliProvisionError("private install stderr")
@@ -643,6 +656,7 @@ def test_twin_learning_requires_an_enabled_default_model(db: Session):
 
 
 @pytest.mark.parametrize("kind", ["docx", "wiki"])
+@pytest.mark.usefixtures("configured_lark")
 def test_feishu_import_uses_owner_profile_and_private_ingest(db: Session, monkeypatch, kind):
     twin = create_twin(db)
     test_home = Path("/test/lark/tenant_demo/owner")

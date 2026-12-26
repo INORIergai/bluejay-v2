@@ -59,3 +59,6 @@ harness-engine/**/lib/
 harness-engine/**/lib-client/
 harness-engine/tsconfig.distribution-*.json
 harness-engine/**/.cache/
+
+/dsh-42235f12.tar.gz
+/dsh-build/

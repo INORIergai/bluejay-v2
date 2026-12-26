@@ -213,7 +213,9 @@ class SessionPublic(BaseModel):
 
 
 class ChatTurnRequest(BaseModel):
+    dify_inputs: dict[str, Any] = Field(default_factory=dict)
     local_folder_assistant: bool = False
+    folder_prompt: str = Field(default='', max_length=12000, exclude=True)
     _control_subject: Any = PrivateAttr(default=None)
     _trusted_execution: Any = PrivateAttr(default=None)
     _runtime_namespace: str = PrivateAttr(default="oss-local")

@@ -53,6 +53,50 @@ test('independent results never overwrite existing files', (t) => {
 const request = { agent: 'test', prompt: 'summary' };
 const response = (reply) => ({ reply, session_id: 'session_test' });
 const yes = { ask: async () => true };
+test('mapped drive grants pin the exact UNC subtree', { skip: process.platform !== 'win32' }, (t) => {
+  const w = new Workspace({ audit() {} });
+  const base = '\\\\server\\share\\employee';
+  const target = base + '\\download';
+  const paths = new Map([
+    ['M:\\', base],
+    ['M:\\download', target],
+    ['M:\\redirect', '\\\\other\\share\\employee\\redirect'],
+    ['M:\\link', base + '\\elsewhere\\link'],
+  ]);
+  t.mock.method(fs.realpathSync, 'native', (p) => paths.get(p) ?? p);
+  t.mock.method(fs, 'statSync', () => ({ isDirectory: () => true, ino: 1n, dev: 2n }));
+  for (const p of ['M:\\', '\\\\server\\share', '\\\\server\\share\\', 'M:\\redirect', 'M:\\link'])
+    assert.throws(() => w.grant('a', p));
+  assert.throws(() => w.grant('a', 'M:\\download', 'backup'));
+  const { id } = w.grant('a', 'M:\\download');
+  paths.set('M:\\', '\\\\other\\share');
+  assert.equal(w.root('a', id), target);
+  assert.equal(w.grant('a', target).root, target);
+  paths.set(target, '\\\\other\\share\\download');
+  assert.throws(() => w.root('a', id));
+});
+
+test('timeout after a read never saves or retries and keeps the grant', async (t) => {
+  const { w, id, folder } = setup(t);
+  let turns = 0;
+  await assert.rejects(w.run('a', id, request, yes, async () => {
+    if (++turns === 1) return response('{"tool":"read","path":"hello.md"}');
+    throw new DOMException('timeout', 'TimeoutError');
+  }), /超时/);
+  assert.equal(turns, 2);
+  assert.equal(w.root('a', id), fs.realpathSync.native(folder));
+  assert.ok(!w.running.has(id));
+  assert.ok(!fs.existsSync(path.join(folder, '_agent_output')));
+});
+
+test('incomplete or batched tool replies never become saved text', async (t) => {
+  const { w, id, folder } = setup(t);
+  for (const reply of ['{"tool":"write","path":', '[{"tool":"write"}]', '   ']) {
+    await assert.rejects(w.run('a', id, request, yes, async () => response(reply)), /目录/);
+  }
+  assert.ok(!fs.existsSync(path.join(folder, '_agent_output')));
+});
+
 test('local agent reads only approved data, server receives no absolute path', async (t) => {
   const { w, id, folder } = setup(t);
   let n = 0;
@@ -146,4 +190,34 @@ test('disconnected primary after model turn still permits the authorized backup'
   assert.equal(done.reason,'ENOENT');
   assert.equal(path.dirname(done.file),folder);
   assert.equal(fs.readFileSync(done.file,'utf8'),'complete');
+});
+
+test('ordinary turns require an explicit grant and reuse only its session',async t=>{
+  const {w,id,folder}=setup(t);
+  const req={...request,ordinary:true};
+  const never=()=>assert.fail('unexpected action');
+  await assert.rejects(w.run('a',id,req,yes,never),/不允许/);
+  for(const read of ['ask','session']){
+    const key=w.grant('a',folder,'readonly',read).id;
+    let asks=0;
+    const ui={ask:async()=>{asks++;return true;}};
+    const result=await w.run('a',key,req,ui,async body=>{
+      if(!body.session_id)return response(JSON.stringify({tool:'read',path:'hello.md'}));
+      assert.match(body.message,/example/);
+      return response('complete');
+    });
+    assert.equal(asks,read==='ask'?1:0);
+    assert.equal(result.file,'');
+    await w.run('a',key,req,ui,async body=>{
+      assert.equal(body.session_id,result.sid);
+      return response('continued');
+    });
+    await assert.rejects(w.run('a',key,{...req,agent:'another'},ui,never),/变更/);
+    await assert.rejects(w.run('a',key,req,ui,async ()=>{
+      w.cancel('a',key);
+      return response('late result');
+    }),/取消/);
+    assert.equal(w.root('a',key),folder);
+  }
+  assert.ok(!fs.existsSync(path.join(folder,'_agent_output')));
 });

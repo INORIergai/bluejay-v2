@@ -1189,13 +1189,7 @@ class TurnCoordinator:
                 # Resume the same node with its receipt; only SOP supervision
                 # may decide transitions/required slots, not the background worker.
                 resume_step_id = None
-                external_task = self.db.exec(
-                    select(ExternalBusinessTask).where(
-                        ExternalBusinessTask.task_frame_id == row.task_id,
-                        ExternalBusinessTask.session_id == session.id,
-                        ExternalBusinessTask.status.in_(["queued", "accepted", "working"]),
-                    )
-                ).first()
+                external_task = _external_task_for_result(self.db, row, result)
                 if external_task is not None:
                     external_task.resume_step_id = resume_step_id
                     self.db.add(external_task)
@@ -1935,6 +1929,21 @@ def get_or_create_harness_session(
         db.commit()
     db.refresh(session)
     return session
+
+
+def _external_task_for_result(db, frame, result):
+    receipt = result.structured_result or {}
+    identifier = receipt.get("task_id") if isinstance(receipt, dict) else None
+    query = select(ExternalBusinessTask).where(
+        ExternalBusinessTask.tenant_id == frame.tenant_id,
+        ExternalBusinessTask.session_id == frame.session_id,
+        ExternalBusinessTask.task_frame_id == frame.task_id,
+        ExternalBusinessTask.status.in_(["queued", "submitting", "accepted", "working"]),
+    )
+    if identifier:
+        query = query.where(ExternalBusinessTask.id == identifier)
+    candidates = db.exec(query.limit(2)).all()
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def _session_state(session: ChatSession) -> dict[str, Any]:

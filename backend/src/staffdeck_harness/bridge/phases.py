@@ -67,7 +67,7 @@ class PhaseHost:
 class EnginePhaseRunner:
     """Run one tool-less prompt on the turn's engine process and return the assistant text."""
 
-    def __init__(self, runtime: Any, pooled: Any, *, tenant_id: str, session_id: str, trace: TraceSink, cancelled: Callable[[], bool], image_payloads=(), deadline_monotonic=None):
+    def __init__(self, runtime: Any, pooled: Any, *, tenant_id: str, session_id: str, trace: TraceSink, cancelled: Callable[[], bool], image_payloads=(), deadline_monotonic=None, meter_context=None):
         self.runtime = runtime
         self.pooled = pooled
         self.tenant_id = tenant_id
@@ -76,11 +76,13 @@ class EnginePhaseRunner:
         self.cancelled = cancelled
         self.image_payloads = tuple(image_payloads)
         self.deadline_monotonic = deadline_monotonic
+        self.meter_context = meter_context
 
     def prompt(self, *, phase: str, model_config: Any, system_text: str, user_text: str, engine_session: str, on_text: Callable[[str], None] | None = None) -> str:
         from staffdeck_harness.bridge.task_agent import IdlePhaseHost
 
         host = PhaseHost(model_config=model_config, trace=self.trace, phase=phase, image_payloads=self.image_payloads)
+        host.meter_context = self.meter_context
         self.runtime.registry.rebind(self.pooled.token, host, None)
         started = time.monotonic()
         self.trace(f"harness_v3_{phase}_started", {"engine_session": engine_session})

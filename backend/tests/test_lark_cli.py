@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -450,7 +451,7 @@ def db() -> Session:
 def lark_env(monkeypatch, tmp_path: Path, db: Session):
     monkeypatch.setenv("ULTRARAG_DATA_DIR", str(tmp_path / "data"))
     binary = tmp_path / "fake-lark-cli"
-    binary.write_text(_FAKE_BINARY, encoding="utf-8")
+    binary.write_text(_FAKE_BINARY.replace("/usr/bin/env python3", sys.executable), encoding="utf-8")
     binary.chmod(0o755)
     monkeypatch.setattr(service, "ensure_lark_cli", lambda: binary)
     monkeypatch.setattr(
@@ -478,7 +479,7 @@ def lark_env_unbound(monkeypatch, tmp_path: Path, db: Session):
 
     monkeypatch.setenv("ULTRARAG_DATA_DIR", str(tmp_path / "data"))
     binary = tmp_path / "fake-lark-cli"
-    binary.write_text(_FAKE_BINARY, encoding="utf-8")
+    binary.write_text(_FAKE_BINARY.replace("/usr/bin/env python3", sys.executable), encoding="utf-8")
     binary.chmod(0o755)
     monkeypatch.setattr(service, "ensure_lark_cli", lambda: binary)
     monkeypatch.setattr(
@@ -1229,7 +1230,7 @@ def test_background_failure_reports_output_tail(tmp_path: Path) -> None:
 
     binary = tmp_path / "failing-cli"
     binary.write_text(
-        "#!/usr/bin/env python3\nimport sys\nprint('boom: cannot create app')\nsys.exit(2)\n",
+        f"#!{sys.executable}\nimport sys\nprint('boom: cannot create app')\nsys.exit(2)\n",
         encoding="utf-8",
     )
     binary.chmod(0o755)
