@@ -1,6 +1,7 @@
 """Generate data with an old checkout, then verify a non-destructive OSS upgrade."""
 import argparse
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -74,7 +75,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix='staffdeck-upgrade-') as temporary:
         p = Path(temporary)
-        env = dict(os.environ, APP_SECRET='synthetic-upgrade-secret', ULTRARAG_DOTENV=os.devnull,
+        env = dict(os.environ, APP_SECRET=secrets.token_urlsafe(48), ULTRARAG_DOTENV=os.devnull,
                    UPGRADE_FIXTURE=temporary, STARTUP_ORPHAN_CLEANUP_ENABLED='false')
         for checkout, name, code in ((args.legacy_root.resolve(), 'old', LEGACY),
                                      (root, 'new', CANDIDATE)):
