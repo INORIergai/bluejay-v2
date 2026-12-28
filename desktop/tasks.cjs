@@ -33,7 +33,7 @@ function git(cwd, ...args) {
   });
   return new Promise((resolve, reject) => {
     const executable = [
-      process.env.LOCALAPPDATA &&
+      process.env.LOCALAPPDATA && path.isAbsolute(process.env.LOCALAPPDATA) &&
         path.join(process.env.LOCALAPPDATA, 'Programs', 'Git', 'cmd', 'git.exe')
           .split(path.sep)
           .join('/'),
