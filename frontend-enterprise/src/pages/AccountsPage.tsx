@@ -307,6 +307,7 @@ export default function AccountsPage({
     <div className="min-h-full box-border px-[48px] pt-[32px] pb-[43px] max-[900px]:px-[16px]" aria-busy={loading}>
       <AppHeader onLogout={onLogout} userName={currentUser?.username} title="账号管理" />
       <HrImport refresh={load}/>
+      <p className="mt-4 text-sm text-muted-foreground">AI 员工显隐和每月 Token 限额请在独立管理站的「账号管理」中设置。部署包为 admin-web.zip。</p>
       {currentUser?.source === 'base_identity' && <p className="mt-4 text-sm text-muted-foreground">企业账号由统一权限中心管理，此处展示当前账号目录</p>}
 
       <div className="mt-[20px] mb-[16px] flex items-center justify-end gap-[12px]">

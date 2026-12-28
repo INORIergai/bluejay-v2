@@ -317,10 +317,23 @@ def failure_message(exc):
     return "应用响应未确认，请核对运行记录，避免重复提交。"
 
 
+def dify_proxy():
+    proxy = os.getenv("BLUEJAY_DIFY_PROXY", "").strip()
+    if proxy:
+        try:
+            parsed = httpx.URL(proxy)
+            if parsed.scheme in ("http", "https") and parsed.host:
+                return proxy
+        except httpx.InvalidURL:
+            pass
+        raise HTTPException(503, "Dify 代理配置无效")
+    return None
+
+
 def parameters(endpoint, key):
     try:
         response = httpx.get(
-            endpoint + "/parameters",
+            endpoint + "/parameters", proxy=dify_proxy(),
             headers={"Authorization": "Bearer " + key},
             timeout=12,
             trust_env=False, verify=internal_verify(),

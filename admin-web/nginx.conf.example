@@ -1,0 +1,10 @@
+# Include inside the dedicated admin HTTPS server on the Bluejay host.
+# Restrict access to the administration network at the server level.
+root /srv/bluejay-admin;
+location / { try_files $uri $uri/ =404; }
+location /api/ {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_cache off;
+}

@@ -173,7 +173,7 @@ def ui_config_read(row: UIConfig, *, restart_scheduled: bool = False) -> UIConfi
         sandbox_status=report.status if report is not None else "disabled",
         sandbox_status_code=report.code if report is not None else None,
         sandbox_status_message=(
-            report.message if report is not None else "沙盒已由管理员关闭。"
+            report.message if report is not None else "SRT 沙盒已关闭。Bluejay 受管内核仍强制隔离。"
         ),
         sandbox_status_remediation=report.remediation if report is not None else None,
         updated_at=row.updated_at.isoformat(),

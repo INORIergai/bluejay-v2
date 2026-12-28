@@ -465,19 +465,50 @@ def configure_dify(
 
 def _validate_dify_endpoint(endpoint):
     from urllib.parse import urlsplit
-    url = urlsplit(endpoint)
-    if (
-        not url.hostname
-        or url.username
-        or url.password
-        or url.query
-        or url.fragment
-        or not (
-            url.scheme == "https"
-            or (url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1"))
-        )
-    ):
-        raise HTTPException(422, "Use an HTTPS service API base URL")
+
+    try:
+        url = urlsplit(endpoint)
+        origin = f"{url.scheme}://{url.netloc.lower()}"
+        allowed = {v.strip().lower().rstrip("/") for v in os.getenv("BLUEJAY_DIFY_HTTP_ORIGINS", "").split(",")}
+        if (url.hostname and url.port != 0 and url.username is None and not url.query and not url.fragment
+                and not re.search(r"[\s\\\x00-\x1f]", endpoint) and "%" not in url.netloc
+                and (url.scheme == "https" or (url.scheme == "http" and
+                     (url.hostname in ("localhost", "127.0.0.1") or origin in allowed)))):
+            return
+    except ValueError:
+        pass
+    raise HTTPException(422, "请使用 HTTPS 或由运维明确登记的 HTTP 服务地址")
+
+
+def _file_target(base, ref):
+    from urllib.parse import urljoin, urlsplit
+
+    if not isinstance(ref, str) or ref.startswith("//") or re.search(r"[\s\\\x00-\x1f]", ref):
+        raise ValueError()
+    src, dest = urlsplit(base), urlsplit(ref)
+    if (dest.fragment or not re.fullmatch(r"/files/[a-zA-Z0-9_./~-]+", dest.path)
+            or any(p in ("", ".", "..") for p in dest.path.split("/")[2:])
+            or ((dest.scheme or dest.netloc) and (dest.scheme, dest.netloc) != (src.scheme, src.netloc))):
+        raise ValueError()
+    return urljoin(base, ref)
+
+
+def _answer_files(text, aid, scope):
+    gateway = os.getenv("BLUEJAY_ATTACHMENT_GATEWAY_URL", "").strip().rstrip("/")
+    if not gateway:
+        return text
+    _validate_dify_endpoint(gateway)
+
+    def replace(match):
+        marker, ref = match.groups()
+        try:
+            target = _file_target(gateway, ref)
+        except ValueError:
+            raise HTTPException(422, "附件地址未登记") from None
+        ticket = seal(scope, "gateway", target)
+        return f"{marker}(/bluejay-gateway/{aid}/{ticket})"
+
+    return re.sub(r"(!?\[[^\]\n]*\])\(((?:https?://[^/()\s]+)?/files/[^()\s]+)\)", replace, text)
 
 
 def _save_legacy_dify(db,user,body):
@@ -616,6 +647,7 @@ def dify(tenant, owner, body, extra=None):
         text="".join(pieces)
         if (token and token in text) or key in text or dify_config(tenant,owner,aid)[4]!=scope:
             raise HTTPException(403,"应用授权发生变化或返回了敏感内容")
+        text = _answer_files(text, aid, scope)
         if re.search(r"(?i)https?://|(?:^|[\s(])/files/",text):
             raise HTTPException(422,"应用返回未登记链接，请改用文件输出")
         yield text
@@ -630,7 +662,7 @@ def _stream_dify(url, route, key, payload, mode, scope, extra, usage):
         headers={"Authorization": f"Bearer {key}"},
         json=payload,
         timeout=90,
-        trust_env=False, verify=internal_verify(),
+        trust_env=False, proxy=applications.dify_proxy(), verify=internal_verify(),
     ) as response:
         response.raise_for_status()
         for line in response.iter_lines():
@@ -679,7 +711,7 @@ def upload(file: UploadFile, user: User = Depends(get_current_user), agent_id: s
                     "file": (Path(file.filename or "document.txt").name, content, file.content_type)
                 },
                 timeout=60,
-                trust_env=False, verify=internal_verify(),
+                trust_env=False, proxy=applications.dify_proxy(), verify=internal_verify(),
             )
             .raise_for_status()
             .json()
@@ -703,30 +735,19 @@ def upload(file: UploadFile, user: User = Depends(get_current_user), agent_id: s
 class Download(BaseModel):
     ticket: str
     agent_id: str = ""
+    gateway: bool = False
 
 
 @router.post("/dify/download")
 def download(body: Download, user: User = Depends(get_current_user)):
-    from urllib.parse import urljoin, urlsplit
-
     try:
         url, _, _, _, scope, _, _ = dify_config(user.tenant_id, user.id,body.agent_id)
-        ref = unseal(scope, "download", body.ticket)
-        if not isinstance(ref, str) or any(ord(c)<32 for c in ref) or "\\" in ref:
-            raise ValueError()
-        path = urlsplit(ref).path
-        if (ref.startswith("//") or not path.startswith("/files/") or
-                any(p in ("", ".", "..") for p in path.split("/")[2:]) or
-                not re.fullmatch(r"/files/[a-zA-Z0-9_./~-]+", path) or urlsplit(ref).fragment):
-            raise ValueError()
-        target = urljoin(url, ref)
-        dest = urlsplit(target)
-        base = urlsplit(url)
-        if (dest.scheme, dest.netloc) != (base.scheme, base.netloc) or not dest.path.startswith(
-            "/files/"
-        ):
-            raise ValueError()
-        with httpx.stream("GET", target, timeout=30, trust_env=False, verify=internal_verify()) as response:
+        if body.gateway:
+            url = os.getenv("BLUEJAY_ATTACHMENT_GATEWAY_URL", "").strip().rstrip("/")
+            _validate_dify_endpoint(url)
+        ref = unseal(scope, "gateway" if body.gateway else "download", body.ticket)
+        target = _file_target(url, ref)
+        with httpx.stream("GET", target, timeout=30, trust_env=False, proxy=applications.dify_proxy(), verify=internal_verify()) as response:
             response.raise_for_status()
             content = bytearray()
             for chunk in response.iter_bytes():
@@ -735,9 +756,12 @@ def download(body: Download, user: User = Depends(get_current_user)):
                     raise HTTPException(413)
             if dify_config(user.tenant_id, user.id, body.agent_id)[4] != scope:
                 raise HTTPException(403, "附件授权已变化")
+            media = response.headers.get("content-type", "").split(";")[0].lower()
+            if not body.gateway or media not in {"image/png", "image/jpeg", "image/webp", "image/gif"}:
+                media = "application/octet-stream"
             return Response(
                 bytes(content),
-                media_type="application/octet-stream",
+                media_type=media,
                 headers={"Content-Disposition": "attachment", "Cache-Control": "no-store"},
             )
     except (ValueError, httpx.HTTPError):

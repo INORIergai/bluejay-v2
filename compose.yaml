@@ -1,7 +1,7 @@
 name: bluejay
 services:
   bluejay:
-    image: ${BLUEJAY_IMAGE:-bluejay-v2:2.0.0-rc8}
+    image: ${BLUEJAY_IMAGE:-bluejay-v2:2.0.0-rc9}
     pull_policy: never
     build:
       context: .
@@ -10,6 +10,9 @@ services:
       BLUEJAY_MANAGED_SERVICES:
       BLUEJAY_READONLY_QUERIES:
       BLUEJAY_INTERNAL_CA:
+      BLUEJAY_DIFY_HTTP_ORIGINS:
+      BLUEJAY_DIFY_PROXY:
+      BLUEJAY_ATTACHMENT_GATEWAY_URL:
       BLUEJAY_DIFY_CONVERSATION_TTL:
       BLUEJAY_DELIVERY_MOUNTS:
       BLUEJAY_INITIAL_ADMIN_PASSWORD:

@@ -48,12 +48,34 @@ export function DifyFields({form}:{form:ReturnType<typeof useDifyForm>}){
   </div>;
 }
 
-export async function downloadDify(agent_id:string,ticket:string){
+async function fetchFile(agent_id:string,ticket:string,gateway:boolean,signal?:AbortSignal){
+  const result=await fetch(endpoint+'/download',{method:'POST',redirect:'error',signal,
+    headers:{...authHeader(),'Content-Type':'application/json'},body:JSON.stringify({agent_id,ticket,gateway})});
+  if(!result.ok)throw Error();
+  return result.blob();
+}
+
+export function DifyImage({agent,ticket,alt}:{agent:string;ticket:string;alt:string}){
+  const [src,setSrc]=useState('');
+  useEffect(()=>{
+    const controller=new AbortController();
+    let url='';
+    setSrc('');
+    fetchFile(agent,ticket,true,controller.signal).then(blob=>{
+      if(controller.signal.aborted || !blob.type.startsWith('image/'))return;
+      url=URL.createObjectURL(blob);
+      setSrc(url);
+    }).catch(()=>{ /* Keep the authenticated download fallback. */ });
+    return ()=>{controller.abort();if(url)URL.revokeObjectURL(url)};
+  },[agent,ticket]);
+  return src?<img src={src} alt={alt} className="max-w-full" onError={()=>setSrc('')}/>:
+    <button className="underline" onClick={()=>downloadDify(agent,ticket,true)}>{alt} · 下载附件</button>;
+}
+
+export async function downloadDify(agent_id:string,ticket:string,gateway=false){
   try{
-    const result=await fetch(endpoint+'/download',{method:'POST',redirect:'error',headers:{...authHeader(),'Content-Type':'application/json'},body:JSON.stringify({agent_id,ticket})});
-    if(!result.ok)throw Error();
     const link=document.createElement('a');
-    link.href=URL.createObjectURL(await result.blob());
+    link.href=URL.createObjectURL(await fetchFile(agent_id,ticket,gateway));
     link.download='Dify-result';
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
