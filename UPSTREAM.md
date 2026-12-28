@@ -6,7 +6,7 @@
 |---|---|---|
 |StaffDeck|共同祖先 v1.0.0，959d9670|用 git merge-base 核对，后续上游提交逐项评估|
 |DSH|0.3.0-rc.5，42235f12，Node 26.13.1，pnpm 11.28.5|[构建固定值和归档摘要](backend/vendor/harness-v3/candidate.py)。REF 中的旧内核仅供 RC7 对照|
-|Web 与桌面|bluejay-v2.0.0-rc8 和 desktop-v2.0.0-alpha.5，同一提交 21c7b19a|分别核对发布附件 SHA256SUMS 和 ACCEPTANCE.md|
+|Web 与桌面|bluejay-v2.0.0-rc9 和 desktop-v2.0.0-alpha.6，从合入 #22、#26 的同一 main 提交切出，见 [RC9](RC9.md)|分别核对发布附件 SHA256SUMS 和 ACCEPTANCE.md|
 
 ## RC8 之后的补丁（#17、#22）
 

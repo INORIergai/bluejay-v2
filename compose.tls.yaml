@@ -1,6 +1,6 @@
 services:
   employee-tls:
-    image: ${BLUEJAY_IMAGE:-bluejay-v2:2.0.0-rc8}
+    image: ${BLUEJAY_IMAGE:-bluejay-v2:2.0.0-rc9}
     pull_policy: never
     command: ["python", "bluejay_tls.py"]
     depends_on:

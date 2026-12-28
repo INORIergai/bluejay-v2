@@ -270,8 +270,8 @@ class Workspace {
         }
         if (call.tool === 'write') {
           requireSafe(this.roots.get(id).mode !== 'readonly', '目录只读，未保存');
-          validate(call.content, call.path);
-          return { sid, reply: call.content, ...this.save(owner, id, call.content, call.path) };
+          const name = typeof call.path === 'string' ? call.path.replace(/^_agent_output[\\/]/, '') : '';
+          return { sid, reply: call.content, ...this.save(owner, id, call.content, name) };
         }
         requireSafe(
           step < 4 && ['list', 'read'].includes(call.tool),

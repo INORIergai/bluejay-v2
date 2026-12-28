@@ -62,3 +62,6 @@ harness-engine/**/.cache/
 
 /dsh-42235f12.tar.gz
 /dsh-build/
+
+/vendor/patches/
+/dsh-42235f12.tar.gz

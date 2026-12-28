@@ -32,8 +32,16 @@ function git(cwd, ...args) {
     GIT_OPTIONAL_LOCKS: '0',
   });
   return new Promise((resolve, reject) => {
+    const executable = [
+      process.env.LOCALAPPDATA && path.isAbsolute(process.env.LOCALAPPDATA) &&
+        path.join(process.env.LOCALAPPDATA, 'Programs', 'Git', 'cmd', 'git.exe')
+          .split(path.sep)
+          .join('/'),
+      'C:/Program Files/Git/cmd/git.exe',
+    ].find((candidate) => candidate && fs.existsSync(candidate)) ||
+      'C:/Program Files/Git/cmd/git.exe';
     const proc = spawn(
-      'C:\\Program Files\\Git\\cmd\\git.exe',
+      executable,
       [
         '--no-pager',
         '-c',

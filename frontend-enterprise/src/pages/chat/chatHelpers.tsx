@@ -1,4 +1,4 @@
-import {downloadDify} from "../../DifyFields";
+import {DifyImage,downloadDify} from "../../DifyFields";
 import { moduleLabel, operationLabel } from '../../lib/harnessLabels';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 const Chart=lazy(()=>import('./Chart'));
@@ -263,7 +263,10 @@ export function renderInlineMarkdown(
       if (image) {
         const alt = image[1].trim() || '图片';
         const src = options.offline?null:safeExternalHttpUrl(image[2].trim());
-        if (src) {
+        const attachment = !options.offline && image[2].match(/^\/bluejay-gateway\/([\w-]+)\/([\w=-]+)$/);
+        if (attachment) {
+          nodes.push(<DifyImage key={attachment[2]} agent={attachment[1]} ticket={attachment[2]} alt={alt}/>);
+        } else if (src) {
           nodes.push(
             <ExternalMarkdownImage key={key} src={src} alt={alt} />,
           );
@@ -279,9 +282,9 @@ export function renderInlineMarkdown(
         const href = link[2].trim();
         const label = link[1] || href;
         const safeHref = safeExternalHttpUrl(href);
-        const file=href.match(/^\/bluejay-file\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_=-]+)$/);
+        const file=href.match(/^\/bluejay-(file|gateway)\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_=-]+)$/);
         if(options.offline){nodes.push(<span key={key}>{label}</span>)}else if(file){
-          nodes.push(<button key={key} className="text-blue-700 underline" onClick={()=>downloadDify(file[1],file[2])}>{label}</button>);
+          nodes.push(<button key={key} className="text-blue-700 underline" onClick={()=>downloadDify(file[2],file[3],file[1]==='gateway')}>{label}</button>);
         } else if (safeHref) {
           nodes.push(
             <a key={key} href={safeHref} target="_blank" rel="noreferrer">

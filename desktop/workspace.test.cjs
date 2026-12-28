@@ -146,6 +146,16 @@ test('refusal, unknown tools, loop bound and logout stop the task', async (t) =>
   );
   assert.ok(!fs.existsSync(path.join(folder, '_agent_output')));
 });
+test('folder assistant accepts only one exact output prefix', async (t) => {
+  const { w, folder } = setup(t);
+  const { id } = w.grant('a', folder, 'output');
+  const run = (name) => w.run('a', id, request, yes, async () =>
+    response(JSON.stringify({ tool: 'write', path: name, content: 'ok' })));
+  for (const name of ['_agent_output/../x.md', '_agent_output//x.md', 'other/x.md', '_agent_output/sub/x.md'])
+    await assert.rejects(run(name));
+  for (const name of ['_agent_output/a.md', '_agent_output\\b.md'])
+    assert.equal(path.dirname((await run(name)).file), path.join(folder, '_agent_output'));
+});
 test('explicit writes, read-only, collisions, backup and protocol', async (t) => {
   const { w, folder } = setup(t);
   const { id } = w.grant('a', folder, 'direct');

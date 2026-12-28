@@ -472,6 +472,18 @@ def test_bounded_fields_and_attachment_ownership(setup, monkeypatch):
                 "/files/%2e%2e/a","/files/%252F","/files/a#x"):
         with pytest.raises(HTTPException):
             bj.download(ticket(ref),u)
+    monkeypatch.setenv("BLUEJAY_ATTACHMENT_GATEWAY_URL", "https://one.invalid")
+    text = bj._answer_files("![report](/files/a?x=2)", a, scope)
+    assert text.startswith("![report](/bluejay-gateway/") and "x=2" not in text
+    image = bj.Download(agent_id=a, ticket=text.rsplit("/", 1)[1][:-1], gateway=True)
+    assert bj.download(image,u).body == b"ok"
+    with pytest.raises(HTTPException):
+        bj.download(image,v)
+    with pytest.raises(HTTPException):
+        bj._answer_files("[x](https://two.invalid/files/a)", a, scope)
+    monkeypatch.setenv("BLUEJAY_ATTACHMENT_GATEWAY_URL", "https://two.invalid")
+    with pytest.raises(HTTPException):
+        bj.download(image,u)
     good=ticket("/files/a?x=2")
     assert bj.download(good,u).body == b"ok"
     with pytest.raises(HTTPException):
@@ -481,3 +493,19 @@ def test_bounded_fields_and_attachment_ownership(setup, monkeypatch):
     ac.visibility("u", ac.Visibility(hidden_agent_ids=[a]), admin, db)
     with pytest.raises(HTTPException):
         bj.download(good,u)
+
+
+def test_internal_dify_origin_and_proxy(monkeypatch):
+    monkeypatch.delenv("BLUEJAY_DIFY_HTTP_ORIGINS", raising=False)
+    with pytest.raises(HTTPException):
+        bj._validate_dify_endpoint("http://office:9090/v1")
+    monkeypatch.setenv("BLUEJAY_DIFY_HTTP_ORIGINS", "http://office:9090")
+    bj._validate_dify_endpoint("http://office:9090/v1")
+    for value in ("http://office/v1", "http://office:9090@other/v1", "http://office.example:9090"):
+        with pytest.raises(HTTPException):
+            bj._validate_dify_endpoint(value)
+    monkeypatch.setenv("BLUEJAY_DIFY_PROXY", "http://proxy:3128")
+    assert di.dify_proxy() == "http://proxy:3128"
+    monkeypatch.setenv("BLUEJAY_DIFY_PROXY", "invalid")
+    with pytest.raises(HTTPException):
+        di.dify_proxy()
