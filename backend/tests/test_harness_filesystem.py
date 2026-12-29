@@ -603,3 +603,145 @@ def _execute_failure(
     assert result.success is False
     assert result.error is not None
     return result.error.code
+
+
+def test_write_file_creates_parent_directories_by_default(tmp_path: Path) -> None:
+    executor, context = _harness(tmp_path)
+
+    written = _execute(
+        executor,
+        context,
+        "write_file",
+        {"path": "deep/nested/file.txt", "content": "hi\n"},
+    )
+    assert written["created"] is True
+    assert (context.workspace_root / "deep" / "nested" / "file.txt").read_text() == "hi\n"
+
+
+def test_read_file_reports_line_numbers_and_optional_numbered_view(tmp_path: Path) -> None:
+    executor, context = _harness(tmp_path)
+    _execute(
+        executor,
+        context,
+        "write_file",
+        {"path": "lines.txt", "content": "one\ntwo\nthree\n"},
+    )
+
+    plain = _execute(executor, context, "read_file", {"path": "lines.txt"})
+    assert plain["start_line"] == 1
+    assert plain["end_line"] == 3
+    assert "numbered_content" not in plain
+
+    numbered = _execute(
+        executor, context, "read_file", {"path": "lines.txt", "numbered": True}
+    )
+    assert numbered["numbered_content"].splitlines() == [
+        "   1|one",
+        "   2|two",
+        "   3|three",
+    ]
+
+
+def test_edit_file_line_range_and_compact_diff(tmp_path: Path) -> None:
+    executor, context = _harness(tmp_path)
+    _execute(
+        executor,
+        context,
+        "write_file",
+        {"path": "lines.txt", "content": "one\ntwo\nthree\n"},
+    )
+
+    edited = _execute(
+        executor,
+        context,
+        "edit_file",
+        {"path": "lines.txt", "start_line": 2, "end_line": 2, "new_text": "TWO\n"},
+    )
+    assert edited["replacements"] == 1
+    assert (context.workspace_root / "lines.txt").read_text() == "one\nTWO\nthree\n"
+    assert "-two" in edited["diff"]
+    assert "+TWO" in edited["diff"]
+
+    out_of_range = _execute_failure(
+        executor,
+        context,
+        "edit_file",
+        {"path": "lines.txt", "start_line": 9, "end_line": 9, "new_text": "x\n"},
+    )
+    assert out_of_range == "EDIT_LINE_OUT_OF_RANGE"
+    assert (context.workspace_root / "lines.txt").read_text() == "one\nTWO\nthree\n"
+
+
+def test_apply_patch_edits_multiple_files_atomically(tmp_path: Path) -> None:
+    executor, context = _harness(tmp_path)
+    _execute(
+        executor,
+        context,
+        "write_file",
+        {"path": "a.txt", "content": "alpha\nbeta\n"},
+    )
+    _execute(
+        executor,
+        context,
+        "write_file",
+        {"path": "dir/b.txt", "content": "one\ntwo\n"},
+    )
+
+    patched = _execute(
+        executor,
+        context,
+        "apply_patch",
+        {
+            "files": [
+                {
+                    "path": "a.txt",
+                    "edits": [
+                        {"old_text": "alpha", "new_text": "ALPHA"},
+                        {"old_text": "beta", "new_text": "BETA"},
+                    ],
+                },
+                {
+                    "path": "dir/b.txt",
+                    "edits": [{"old_text": "two", "new_text": "TWO"}],
+                },
+            ]
+        },
+    )
+    assert patched["file_count"] == 2
+    assert patched["replacements"] == 3
+    assert (context.workspace_root / "a.txt").read_text() == "ALPHA\nBETA\n"
+    assert (context.workspace_root / "dir" / "b.txt").read_text() == "one\nTWO\n"
+
+    failed = _execute_failure(
+        executor,
+        context,
+        "apply_patch",
+        {
+            "files": [
+                {
+                    "path": "a.txt",
+                    "edits": [{"old_text": "ALPHA", "new_text": "changed"}],
+                },
+                {
+                    "path": "dir/b.txt",
+                    "edits": [{"old_text": "missing", "new_text": "x"}],
+                },
+            ]
+        },
+    )
+    assert failed == "EDIT_TARGET_NOT_FOUND"
+    assert (context.workspace_root / "a.txt").read_text() == "ALPHA\nBETA\n"
+    assert (context.workspace_root / "dir" / "b.txt").read_text() == "one\nTWO\n"
+
+    duplicate = _execute_failure(
+        executor,
+        context,
+        "apply_patch",
+        {
+            "files": [
+                {"path": "a.txt", "edits": [{"old_text": "ALPHA", "new_text": "x"}]},
+                {"path": "a.txt", "edits": [{"old_text": "BETA", "new_text": "y"}]},
+            ]
+        },
+    )
+    assert duplicate == "DUPLICATE_PATCH_PATH"

@@ -69,7 +69,7 @@ prior_task_results 还可能包含由当前 Slot 中标识符精确引用的、�
   `function`、`params` 等字段就擅自把它当作 MCP、HTTP 或原装 Tool 调用。
 - `exec_command` 是隔离 TaskFrame workspace 内的高杠杆命令工具。适合一次完成目录检查、
   固定脚本运行、构建或测试等组合操作；Skill 负责提供工作流程，exec_command 负责执行。
-  有更窄、更安全的 typed Tool（知识检索、业务 API、read_file/write_file/edit_file）时优先
+  有更窄、更安全的 typed Tool（知识检索、业务 API、read_file/write_file/edit_file/apply_patch）时优先
   使用对应 Tool，不得用命令绕过能力授权或网络限制。exec_command 默认以当前 workspace 为
   工作目录，任务文件优先使用 `attachments/...`、`results/...` 等相对路径；用户明确提供或
   任务明确要求的绝对路径也可以原样使用，但不得猜测、拼接或虚构宿主机绝对路径。绝对路径
@@ -80,6 +80,17 @@ prior_task_results 还可能包含由当前 Slot 中标识符精确引用的、�
   TaskFrame 结束时系统会发现本轮新增或修改的用户文件并提供下载，因此同一任务生成的
   源码、图片、文档等多个相关文件都应保留。`publish_artifact` 用于主动命名和说明已校验
   的最终交付物；未显式发布但经安全扫描发现的用户文件也会作为产物返回。
+- 文件编辑决策规则（重要，避免逐行修改消耗几十轮）：
+  - 修改已有文件时，多处或跨文件修改优先用一次 `apply_patch`（`files` 数组，每个文件
+    的 `edits` 数组一次提交所有 old_text/new_text；全部校验通过才写入，返回精简 diff）。
+  - 整文件重写、内容变化较大或目标文件是刚生成的新文件时，直接用 `write_file` 一次写完整
+    内容（父目录默认自动创建）。
+  - 只有单处小改才用 `edit_file`；需要按行定位时先 `read_file(..., numbered=true)` 获取
+    numbered_content 和 start_line/end_line，再用 `edit_file` 的 `start_line`/`end_line`
+    行号区间模式（new_text 记得包含换行符）。read_file 返回的 content 是原文，numbered_content
+    只用于定位，不要把行号前缀写回文件。
+  - 禁止把同一文件的修改拆成几十次单行 `edit_file`；连续修改同一文件时应合并为一次
+    `apply_patch` 或 `write_file`。
 - HTTP/MCP Tool 的 JSON 结果序列化后不超过 2000 字符时直接返回；更大的结果只返回
   `kind=sandbox_json_file`、`sandbox_path`、`size` 和 `sha256`，完整内容保存在当前
   TaskFrame 沙箱。`sandbox_path` 是不透明地址，调用 `read_file` 时必须将其完整值直接放入
@@ -103,8 +114,11 @@ prior_task_results 还可能包含由当前 Slot 中标识符精确引用的、�
 - SOP 节点引用的能力分为“可选执行”和“强制执行”。模型仍可自主选择任何可用的通用能力；
   `required_capability_names` 和 `required_knowledge_base_ids` 仅列出当前节点明确标为强制执行的
   能力。返回 completed 前必须逐一成功执行这些要求，未列入其中的能力不构成完成门槛。
-- 当前模型协议统一采用串行工具循环：每轮至多调用一个 tool；拿到 tool_result 后再决定
-  下一步。不要输出并行 tool_calls 数组。
+- 动作协议支持一次批量提交：每轮可以只返回一个 tool 动作，也可以返回
+  `{"actions":[{...},{...},...]}` 按顺序提交多个动作（最多 16 个），它们会被依次执行。
+  只读查询（read_file/grep/glob/list_directory/file_info）适合合并在同一批；写操作如互不
+  依赖也可同批提交，但修改同一文件时请合并为一次 `apply_patch`。`finish` 必须是最后一个
+  动作。拿到 tool_result 后再决定下一步；不要输出 OpenAI 风格的并行 `tool_calls` 数组。
 - 工具错误中 `retryable=false` 表示相同 tool 与相同 arguments 不可重试。必须根据错误更换
   工具或参数、改用 typed 文件工具，或用 `finish` 明确说明失败；禁止原样重复调用。
 - 不要声称执行了未实际调用的 Tool。
@@ -156,6 +170,14 @@ prior_task_results 还可能包含由当前 Slot 中标识符精确引用的、�
   "action": "tool",
   "tool_name": "capability_manifest 中的名称",
   "arguments": {}
+}
+
+一次批量调用多个工具（按顺序执行，finish 只能放在最后）：
+{
+  "actions": [
+    {"action": "tool", "tool_name": "read_file", "arguments": {"path": "a.py", "numbered": true}},
+    {"action": "tool", "tool_name": "read_file", "arguments": {"path": "b.py", "numbered": true}}
+  ]
 }
 
 结束当前 TaskFrame：

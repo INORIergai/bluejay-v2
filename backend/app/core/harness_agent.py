@@ -713,6 +713,8 @@ def _harness_actions_from_raw(raw: object) -> list[HarnessAction]:
     if not items:
         raise ValueError("Harness action sequence must not be empty.")
     actions = [HarnessAction.model_validate(item) for item in items]
+    if len(actions) > 16:
+        raise ValueError("A single action sequence may contain at most 16 actions.")
     if any(action.action == "finish" for action in actions[:-1]):
         raise ValueError("A finish action must be the final item in an action sequence.")
     return actions

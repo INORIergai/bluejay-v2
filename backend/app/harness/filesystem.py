@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.harness.contracts import HarnessToolContext
 from app.harness.execution_context import SANDBOX_WORKSPACE
@@ -38,6 +38,8 @@ class ReadFileArguments(_FileArguments):
     offset: int = Field(default=0, ge=0)
     max_bytes: int | None = Field(default=None, ge=1)
     continuation_token: str | None = Field(default=None, min_length=1)
+    # 传 true 时额外返回带行号的 numbered_content，便于配合 edit_file 的行号区间模式。
+    numbered: bool = False
 
 
 class ExtractDocumentTextArguments(_FileArguments):
@@ -48,16 +50,54 @@ class ExtractDocumentTextArguments(_FileArguments):
 class WriteFileArguments(_FileArguments):
     path: str = Field(min_length=1)
     content: str
-    create_parents: bool = False
+    # 默认自动创建缺失的父目录，避免 mkdir + write_file 的额外往返。
+    create_parents: bool = True
     expected_sha256: str | None = Field(default=None, pattern=_SHA256_PATTERN)
 
 
 class EditFileArguments(_FileArguments):
     path: str = Field(min_length=1)
+    old_text: str | None = Field(default=None, min_length=1)
+    new_text: str = ""
+    replace_all: bool = False
+    # 行号模式：1-based 闭区间，按行替换（与 old_text 二选一）。
+    start_line: int | None = Field(default=None, ge=1)
+    end_line: int | None = Field(default=None, ge=1)
+    expected_sha256: str | None = Field(default=None, pattern=_SHA256_PATTERN)
+
+    @model_validator(mode="after")
+    def _require_target(self) -> "EditFileArguments":
+        has_text = self.old_text is not None
+        has_lines = self.start_line is not None or self.end_line is not None
+        if has_text and has_lines:
+            raise ValueError("old_text 与 start_line/end_line 不能同时提供")
+        if not has_text and not has_lines:
+            raise ValueError("必须提供 old_text 或 start_line/end_line")
+        if has_lines and (self.start_line is None or self.end_line is None):
+            raise ValueError("行号模式必须同时提供 start_line 与 end_line")
+        if has_lines and self.end_line < self.start_line:
+            raise ValueError("end_line 不能小于 start_line")
+        return self
+
+
+class PatchEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     old_text: str = Field(min_length=1)
     new_text: str
     replace_all: bool = False
+
+
+class PatchFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1)
+    edits: list[PatchEdit] = Field(min_length=1, max_length=200)
     expected_sha256: str | None = Field(default=None, pattern=_SHA256_PATTERN)
+
+
+class ApplyPatchArguments(_FileArguments):
+    files: list[PatchFile] = Field(min_length=1, max_length=20)
 
 
 class ListDirectoryArguments(_FileArguments):
@@ -441,9 +481,14 @@ def read_file(
     content, consumed_bytes = _decode_utf8_chunk(content_bytes)
     next_offset = actual_offset + consumed_bytes
     truncated = next_offset < metadata.st_size
+    start_line = _line_number_at_offset(path, actual_offset)
+    numbered_lines = content.splitlines()
+    end_line = start_line + max(len(numbered_lines), 1) - 1
     result = {
         "path": workspace.relative(path),
         "content": content,
+        "start_line": start_line,
+        "end_line": end_line,
         "requested_offset": requested_offset,
         "offset": actual_offset,
         "next_offset": next_offset,
@@ -452,6 +497,8 @@ def read_file(
         "size": metadata.st_size,
         "sha256": digest,
     }
+    if args.numbered:
+        result["numbered_content"] = _number_lines(numbered_lines, start_line)
     if truncated:
         result["continuation_token"] = _encode_read_continuation(
             path=workspace.relative(path),
@@ -648,26 +695,38 @@ def edit_file(
     workspace.ensure_file_size(metadata.st_size)
     previous_sha256 = workspace.assert_expected_hash(path, args.expected_sha256)
     content = _read_utf8_file(path, context.limits.max_file_bytes)
-    occurrences = content.count(args.old_text)
-    if occurrences == 0:
-        raise HarnessExecutionError(
-            "EDIT_TARGET_NOT_FOUND",
-            "old_text was not found in the target file.",
-            details={"path": workspace.relative(path)},
+    if args.start_line is not None:
+        updated, replacements = _replace_line_range(
+            content,
+            args.start_line,
+            args.end_line or args.start_line,
+            args.new_text,
         )
-    if occurrences > 1 and not args.replace_all:
-        raise HarnessExecutionError(
-            "AMBIGUOUS_EDIT",
-            "old_text occurs more than once; set replace_all or provide more context.",
-            details={"path": workspace.relative(path), "occurrences": occurrences},
+    else:
+        old_text = args.old_text or ""
+        occurrences = content.count(old_text)
+        if occurrences == 0:
+            raise HarnessExecutionError(
+                "EDIT_TARGET_NOT_FOUND",
+                "old_text was not found in the target file.",
+                details={"path": workspace.relative(path)},
+            )
+        if occurrences > 1 and not args.replace_all:
+            raise HarnessExecutionError(
+                "AMBIGUOUS_EDIT",
+                "old_text occurs more than once; set replace_all or provide more context.",
+                details={
+                    "path": workspace.relative(path),
+                    "occurrences": occurrences,
+                    "lines": _occurrence_lines(content, old_text),
+                },
+            )
+        replacements = occurrences if args.replace_all else 1
+        updated = content.replace(
+            old_text,
+            args.new_text,
+            -1 if args.replace_all else 1,
         )
-
-    replacements = occurrences if args.replace_all else 1
-    updated = content.replace(
-        args.old_text,
-        args.new_text,
-        -1 if args.replace_all else 1,
-    )
     updated_bytes = updated.encode("utf-8")
     workspace.ensure_file_size(len(updated_bytes))
     workspace.ensure_workspace_capacity(
@@ -682,6 +741,121 @@ def edit_file(
         "size": len(updated_bytes),
         "sha256": _sha256(path),
         "previous_sha256": previous_sha256,
+        "diff": _compact_diff(content, updated),
+    }
+
+
+def apply_patch(
+    context: HarnessToolContext,
+    arguments: BaseModel,
+) -> dict[str, Any]:
+    """Atomically apply multiple exact-text edits across one or more files.
+
+    Every edit is validated against the original file content first; nothing is
+    written unless all edits in all files succeed.  This lets the model submit
+    a whole change set in a single action instead of one edit_file per hunk.
+    """
+
+    args = _as(arguments, ApplyPatchArguments)
+    workspace = _Workspace(context)
+    prepared: list[dict[str, Any]] = []
+    seen_paths: set[Path] = set()
+    for file_patch in args.files:
+        path = workspace.resolve(file_patch.path)
+        if path in seen_paths:
+            raise HarnessExecutionError(
+                "DUPLICATE_PATCH_PATH",
+                "同一个文件在一次 apply_patch 中出现了多次，请合并到同一个 edits 数组。",
+                details={"path": workspace.relative(path)},
+            )
+        seen_paths.add(path)
+        metadata = workspace.require_file(path)
+        workspace.ensure_file_size(metadata.st_size)
+        previous_sha256 = workspace.assert_expected_hash(
+            path,
+            file_patch.expected_sha256,
+        )
+        original = _read_utf8_file(path, context.limits.max_file_bytes)
+        updated = original
+        total_replacements = 0
+        for index, edit in enumerate(file_patch.edits):
+            occurrences = updated.count(edit.old_text)
+            if occurrences == 0:
+                raise HarnessExecutionError(
+                    "EDIT_TARGET_NOT_FOUND",
+                    "old_text was not found in the target file.",
+                    details={
+                        "path": workspace.relative(path),
+                        "edit_index": index,
+                    },
+                )
+            if occurrences > 1 and not edit.replace_all:
+                raise HarnessExecutionError(
+                    "AMBIGUOUS_EDIT",
+                    "old_text occurs more than once; set replace_all or provide more context.",
+                    details={
+                        "path": workspace.relative(path),
+                        "edit_index": index,
+                        "occurrences": occurrences,
+                        "lines": _occurrence_lines(updated, edit.old_text),
+                    },
+                )
+            total_replacements += occurrences if edit.replace_all else 1
+            updated = updated.replace(
+                edit.old_text,
+                edit.new_text,
+                -1 if edit.replace_all else 1,
+            )
+        updated_bytes = updated.encode("utf-8")
+        workspace.ensure_file_size(len(updated_bytes))
+        workspace.ensure_workspace_capacity(
+            path=path,
+            replacing_bytes=metadata.st_size,
+            new_bytes=len(updated_bytes),
+        )
+        prepared.append(
+            {
+                "path": path,
+                "relative": workspace.relative(path),
+                "original": original,
+                "updated": updated,
+                "previous_size": metadata.st_size,
+                "replacements": total_replacements,
+                "previous_sha256": previous_sha256,
+            }
+        )
+
+    written: list[dict[str, Any]] = []
+    try:
+        for item in prepared:
+            _atomic_write(item["path"], item["updated"].encode("utf-8"))
+            written.append(item)
+    except OSError as exc:
+        # Best-effort rollback of files already replaced in this batch.
+        for item in written:
+            try:
+                _atomic_write(item["path"], item["original"].encode("utf-8"))
+            except OSError:
+                pass
+        raise _io_error("File could not be written.", exc) from exc
+
+    results = [
+        {
+            "path": item["relative"],
+            "replacements": item["replacements"],
+            "size": len(item["updated"].encode("utf-8")),
+            "sha256": _sha256(item["path"]),
+            "previous_sha256": item["previous_sha256"],
+            "diff": _compact_diff(item["original"], item["updated"]),
+        }
+        for item in prepared
+    ]
+    return {
+        "files": results,
+        "file_count": len(results),
+        "replacements": sum(item["replacements"] for item in results),
+        "size": sum(item["size"] for item in results),
+        "sha256": results[-1]["sha256"] if results else None,
     }
 
 
@@ -1055,8 +1229,9 @@ def register_file_tools(registry: HarnessRegistry) -> HarnessRegistry:
         name="read_file",
         description=(
             path_contract
-            + "Read UTF-8 text from a file. When truncated, continue by passing the "
-            "returned continuation_token with the same path; never guess byte offsets."
+            + "Read UTF-8 text from a file. Returns start_line/end_line; pass numbered=true "
+            "to also get numbered_content for line-addressed edits. When truncated, continue by "
+            "passing the returned continuation_token with the same path; never guess byte offsets."
         ),
         argument_model=ReadFileArguments,
         handler=read_file,
@@ -1084,16 +1259,38 @@ def register_file_tools(registry: HarnessRegistry) -> HarnessRegistry:
     )
     registry.register(
         name="write_file",
-        description=path_contract + "Atomically create or replace a UTF-8 file.",
+        description=(
+            path_contract
+            + "Atomically create or replace a UTF-8 file. Parent directories are created by "
+            "default. For whole-file rewrites prefer this over many small edits."
+        ),
         argument_model=WriteFileArguments,
         handler=write_file,
         side_effect="write",
     )
     registry.register(
         name="edit_file",
-        description=path_contract + "Atomically replace exact text in a UTF-8 file.",
+        description=(
+            path_contract
+            + "Atomically replace text in one UTF-8 file: either exact old_text (unique unless "
+            "replace_all) or a 1-based start_line/end_line range with new_text. Returns a compact "
+            "diff. Use apply_patch for multiple edits."
+        ),
         argument_model=EditFileArguments,
         handler=edit_file,
+        side_effect="write",
+    )
+    registry.register(
+        name="apply_patch",
+        description=(
+            path_contract
+            + "Atomically apply multiple exact-text edits across one or more files in a single "
+            "call: files=[{path, edits:[{old_text,new_text,replace_all?}]}]. All edits are "
+            "validated before anything is written. Prefer this for any change that touches more "
+            "than one place or more than one file; do not issue many single-line edit_file calls."
+        ),
+        argument_model=ApplyPatchArguments,
+        handler=apply_patch,
         side_effect="write",
     )
     registry.register(
@@ -1371,6 +1568,70 @@ def _sha256(path: Path) -> str:
     except OSError as exc:
         raise _io_error("File hash could not be calculated.", exc) from exc
     return digest.hexdigest()
+
+
+def _line_number_at_offset(path: Path, offset: int) -> int:
+    if offset <= 0:
+        return 1
+    with path.open("rb") as handle:
+        prefix = handle.read(offset)
+    return prefix.count(b"\n") + 1
+
+
+def _number_lines(lines: list[str], start_line: int) -> str:
+    width = max(4, len(str(start_line + max(len(lines), 1))))
+    return "\n".join(
+        f"{start_line + index:>{width}}|{line}"
+        for index, line in enumerate(lines)
+    )
+
+
+def _occurrence_lines(content: str, needle: str) -> list[int]:
+    lines: list[int] = []
+    start = 0
+    while True:
+        index = content.find(needle, start)
+        if index < 0:
+            break
+        lines.append(content.count("\n", 0, index) + 1)
+        start = index + max(len(needle), 1)
+    return lines
+
+
+def _replace_line_range(
+    content: str,
+    start_line: int,
+    end_line: int,
+    new_text: str,
+) -> tuple[str, int]:
+    lines = content.splitlines(keepends=True)
+    if start_line > len(lines) or end_line > len(lines):
+        raise HarnessExecutionError(
+            "EDIT_LINE_OUT_OF_RANGE",
+            "start_line/end_line 超出文件行数。",
+            details={"lines": len(lines), "start_line": start_line, "end_line": end_line},
+        )
+    updated = "".join(lines[: start_line - 1]) + new_text + "".join(lines[end_line:])
+    return updated, end_line - start_line + 1
+
+
+def _compact_diff(previous: str, updated: str, *, max_chars: int = 4_000) -> str:
+    import difflib
+
+    diff = list(
+        difflib.unified_diff(
+            previous.splitlines(),
+            updated.splitlines(),
+            fromfile="before",
+            tofile="after",
+            lineterm="",
+            n=1,
+        )
+    )
+    text = "\n".join(diff)
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars] + "\n... (diff truncated)"
 
 
 def _atomic_write(path: Path, content: bytes) -> None:
