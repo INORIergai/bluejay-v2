@@ -491,7 +491,7 @@ class HarnessCapabilityInvoker:
                             "source": "harness",
                         }
                     )
-            elif name in {"write_file", "edit_file", "copy_file", "move_file"}:
+            elif name in {"write_file", "edit_file", "apply_patch", "copy_file", "move_file"}:
                 data["published"] = False
                 data["publication_hint"] = (
                     "文件已写入隔离工作区；如需提供给用户下载，请在校验完成后"
@@ -621,7 +621,7 @@ class HarnessCapabilityInvoker:
 
         read_arguments = {
             key: arguments[key]
-            for key in ("path", "offset", "max_bytes", "continuation_token")
+            for key in ("path", "offset", "max_bytes", "continuation_token", "numbered")
             if key in arguments
         }
         read_context = HarnessToolContext(
